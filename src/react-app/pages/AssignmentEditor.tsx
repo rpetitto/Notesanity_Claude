@@ -11,6 +11,7 @@ import { Button, Card, Input, Label, Modal, Select, Textarea } from "../componen
 import { cn, toIso, toLocalInput } from "../lib/utils";
 import { createCoursework, hasGoogleClientId } from "../lib/google";
 import GoogleIcon from "../components/GoogleIcon";
+import { useBackTo } from "../lib/useBackTo";
 
 type Grading = "none" | "complete" | "points" | "letter";
 
@@ -138,6 +139,11 @@ export default function AssignmentEditor() {
   });
 
   const classId = classIdParam ?? existing.data?.assignment?.classId ?? "";
+
+  // Saving or cancelling returns to the screen the teacher opened the editor
+  // from (the assignment itself, the assignments list, the notebook), not to
+  // the class page. The fallback is only for a link opened straight onto here.
+  const leave = useBackTo(editing ? `/assignments/${assignmentId}` : `/classes/${classId}?tab=assignments`);
 
   const classQuery = useQuery({
     queryKey: ["class", classId],
@@ -286,6 +292,8 @@ export default function AssignmentEditor() {
         qc.invalidateQueries({ queryKey: ["class", cid] });
       }
       qc.invalidateQueries({ queryKey: ["notebook-assignments"] });
+      qc.invalidateQueries({ queryKey: ["my-teaching"] });
+      if (editing) qc.invalidateQueries({ queryKey: ["assignment", assignmentId] });
       const drafts = res.others.filter((o) => o.status === "draft").length;
       toast.success(
         editing ? "Assignment updated"
@@ -297,7 +305,7 @@ export default function AssignmentEditor() {
       } else if (res.posted || res.scheduled) {
         toast.success(res.scheduled && !res.posted ? "Scheduled in Google Classroom" : "Posted to Google Classroom");
       }
-      navigate(`/classes/${classId}`);
+      leave();
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -634,7 +642,7 @@ export default function AssignmentEditor() {
             <Button variant="secondary" disabled={!canSave || save.isPending} onClick={() => save.mutate("draft")}>
               Save as draft
             </Button>
-            <Button variant="ghost" onClick={() => navigate(`/classes/${classId}`)}>
+            <Button variant="ghost" onClick={leave}>
               Cancel
             </Button>
           </div>

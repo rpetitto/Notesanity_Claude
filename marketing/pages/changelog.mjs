@@ -39,7 +39,7 @@ const release = (date, summary, items) => `
 const RELEASES = [
   [
     "December 11, 2026",
-    "Moving around the app is quicker, page pictures appear sooner, and fixes for long menus, the back button in Live and crowded answer boxes.",
+    "Moving around the app is quicker, page pictures appear sooner, and fixes for long menus, the back button in Live, crowded answer boxes and saving an assignment.",
     [
       ["new", "<b>Give late joiners the work so far.</b> When students join a class after you've set work, by class code, invite or a Classroom sync, Notesanity asks which of the earlier assignments they should get, with a box to tick for each. Anything due before a date you choose, a week from today to start with, is due then for them instead, so a student who arrives in week six doesn't start with a column of <b>Missing</b>. Anything you leave unticked is excused: it's off their list and their family's, and the gradebook shows <b>Excused</b>. You can excuse or un-excuse one student later from the grading screen."],
       ["better", "<b>Screens open without the wait.</b> Classes, Notebooks, Assignments, Library and Settings are loaded in the background once you're signed in, and a class or notebook starts loading the moment you point at it, so most screens open with everything already there instead of a spinner."],
@@ -49,6 +49,7 @@ const RELEASES = [
       ["fixed", "<b>Long menus scroll.</b> <b>Add element</b>, <b>Add page</b>, the &#8943; menus, your account menu and the pen options used to open taller than the screen on an iPad, a phone held sideways or a short laptop, and the last few choices, like <b>Find blanks on this page</b>, couldn't be reached. They now stop at the edge of the screen and scroll, with a soft shade at the bottom when there's more below."],
       ["fixed", "<b>Back left you stuck in Live.</b> Pressing back from Live, Check by question or a parent's view of a notebook bounced between that screen and the notebook. It now takes you back to where you came from."],
       ["fixed", "<b>Answer box names covered the worksheet.</b> In the editor, each box's name was printed large over the page. Names are now small and only show when you point at a box or select it."],
+      ["fixed", "<b>Saving an assignment kept you there.</b> Saving or cancelling an assignment's edit screen sent you to the class page. It now returns you to where you opened it from: the assignment itself, your Assignments list, or the notebook."],
     ],
   ],
   [
