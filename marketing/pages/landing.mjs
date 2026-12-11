@@ -64,73 +64,64 @@ const scribble = (paths, color = "#20302C", width = 2.2) =>
     )
     .join("");
 
+const tile = (done, lines) => `
+      <div class="tile${done ? " tile-done" : ""}"><svg viewBox="0 0 60 44">${scribble(lines, "#20302C", 1.6)}${done ? scribble(["M40 30l5 5 9-11"], "#A3341F", 2.2) : ""}</svg></div>`;
+
+/**
+ * The hero art: the product on the devices it runs on, so nobody mistakes a
+ * paper-feeling page for a paper product. A laptop at the back shows the
+ * teacher's live view of the class; a tablet in front shows one student's
+ * notebook page, mid-answer, with a stylus beside it. Drawn in HTML and SVG
+ * for the same reasons as before: sharp, tiny, and never out of date.
+ */
 const HERO_ART = `
-<div class="hero-art" aria-hidden="true">
+<div class="hero-art devices" aria-hidden="true">
 
-  <!-- a rubber stamp: the promise, said once more in ink -->
-  <svg class="stamp" viewBox="0 0 120 120">
-    <defs><path id="stamp-ring" d="M60,60 m-43,0 a43,43 0 1,1 86,0 a43,43 0 1,1 -86,0"/></defs>
-    <circle cx="60" cy="60" r="56" fill="#7FD1AE" stroke="#20302C" stroke-width="3"/>
-    <circle cx="60" cy="60" r="31" fill="#F4EFE6" stroke="#20302C" stroke-width="2.5"/>
-    <g class="stamp-ring"><text font-family="Space Grotesk,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" fill="#20302C">
-      <textPath href="#stamp-ring" textLength="268" lengthAdjust="spacing">ZERO COPIES · NO PRINTER · NO PILE ·</textPath></text></g>
-    <path d="M47 61l9 9 18-21" fill="none" stroke="#20302C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>
-
-  <div class="live"><i></i>Live · 26 of 28 writing</div>
-
-  <!-- back: the notebook, and the fact that it reaches everyone at once -->
-  <div class="panel panel-a">
-    <div class="panel-bar">
-      <span class="dotrow"><i></i><i></i><i></i></span>
-      <span class="panel-title">Cell Structure</span>
-      <span class="chip chip-quiet">24 pages</span>
+  <div class="laptop">
+    <div class="lap-screen">
+      <div class="app-bar">
+        <span class="dotrow"><i></i><i></i><i></i></span>
+        <span class="app-title">Live · Cell Structure</span>
+        <span class="live-pill"><i></i>26 of 28 writing</span>
+      </div>
+      <div class="tiles">
+        ${tile(true, ["M6 10c6-3 12 2 18-1s10-3 16 0", "M6 20c8-2 14 2 22 0", "M6 30c6-2 10 1 16 0"])}
+        ${tile(false, ["M6 10c6-3 12 2 18-1s10-3 16 0", "M6 20c8-2 14 2 22 0"])}
+        ${tile(true, ["M6 10c6-3 12 2 18-1s10-3 16 0", "M6 20c8-2 14 2 22 0", "M6 30c6-2 10 1 16 0"])}
+        ${tile(false, ["M6 10c6-3 12 2 18-1"])}
+        ${tile(true, ["M6 10c6-3 12 2 18-1s10-3 16 0", "M6 20c8-2 14 2 22 0", "M6 30c6-2 10 1 16 0"])}
+        ${tile(false, ["M6 10c6-3 12 2 18-1s10-3 16 0", "M6 20c8-2 14 2 22 0"])}
+      </div>
     </div>
-    <div class="paper">
-      <svg viewBox="0 0 240 74" class="ink">
-        ${scribble([
-          "M14 22c14-6 26 4 40-2s24-8 38-3 22 6 34 1",
-          "M14 44c18-5 30 3 46-1s28-6 40-2",
-          "M14 66c12-4 22 3 34 0s20-5 30-2 18 4 28 1",
-        ])}
-      </svg>
-    </div>
-    <div class="panel-foot">
-      <span class="small">Sent to 28</span>
-      <span class="faces"><i>AM</i><i>JT</i><i>RK</i><i>+25</i></span>
-    </div>
+    <div class="lap-base"></div>
   </div>
 
-  <!-- middle: a teacher's marks sitting on top of a student's work -->
-  <div class="panel panel-b">
-    <div class="panel-bar">
-      <span class="panel-title">Ade&nbsp;M. · Page&nbsp;3</span>
-      <span class="chip chip-mint">Annotating</span>
-    </div>
-    <div class="paper paper-grid">
-      <svg viewBox="0 0 240 108" class="ink">
-        ${scribble([
-          "M16 30c12-7 22 5 34-1s22-7 33-2",
-          "M16 52c16-4 26 4 40 0s24-5 34-1",
-        ])}
-        ${scribble(["M120 26c10 8 16 18 18 30", "M138 56c8-14 20-24 34-30"], "#A3341F", 3)}
-        ${scribble(["M158 78l10 10 20-24"], "#A3341F", 3.4)}
-      </svg>
-      <span class="tooltip">Ms. Petitto · 2:14&nbsp;pm</span>
+  <div class="tablet">
+    <div class="tab-screen">
+      <div class="tab-tools">
+        <span class="tool on"></span><span class="tool t2"></span><span class="tool t3"></span>
+        <span class="tab-page">Page 3 of 24</span>
+      </div>
+      <div class="page">
+        <p class="page-title">Cell Structure</p>
+        <p class="page-q">1. Label the nucleus.</p>
+        <svg viewBox="0 0 200 62" class="cell">
+          <ellipse cx="62" cy="31" rx="52" ry="26" fill="#EAF7F0" stroke="#20302C" stroke-width="2"/>
+          <circle cx="58" cy="32" r="11" fill="#7FD1AE" stroke="#20302C" stroke-width="2"/>
+          ${scribble(["M72 28c20-10 40-12 60-12", "M138 12c6 2 10 0 14 2s8 4 14 2 8-2 12 0"], "#20302C", 2)}
+          ${scribble(["M178 34l6 7 11-14"], "#A3341F", 2.8)}
+        </svg>
+        <p class="page-q">2. What does it hold?</p>
+        <svg viewBox="0 0 200 30" class="ans">
+          ${scribble(["M6 16c10-6 18 4 28-1s16-5 26-1 18 3 28-1 14-4 22 0"], "#20302C", 2)}
+        </svg>
+        <span class="caret"></span>
+      </div>
     </div>
   </div>
+  <div class="stylus"></div>
 
-  <!-- front: what the student gets back -->
-  <div class="panel panel-c">
-    <div class="panel-bar">
-      <span class="chip chip-mint">Graded &amp; returned</span>
-      <span class="score">18<span class="of">/20</span></span>
-    </div>
-    <p class="feedback">
-      “Nice work on Q3 — check your units in Q5.”
-    </p>
-  </div>
-
+  <div class="graded"><span class="chip chip-mint">Graded &amp; returned</span><span class="score">18<span class="of">/20</span></span></div>
 </div>`;
 
 const HERO_CSS = `
@@ -138,54 +129,11 @@ const HERO_CSS = `
 /* ---- hero layout ---- */
 .hero{display:grid;gap:40px;align-items:center}
 .hero h1{font-size:clamp(30px,4.2vw,44px)}
-@media(min-width:1000px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:48px}}
+@media(min-width:1000px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,470px);gap:44px}}
 
-/* ---- the panels ---- */
-.hero-art{position:relative;min-height:330px;margin-top:8px}
-@media(min-width:1000px){.hero-art{min-height:420px;margin-top:0}}
-.panel{position:absolute;background:var(--white);border:3px solid var(--pine);border-radius:18px;
-  box-shadow:5px 5px 0 0 var(--pine);overflow:hidden}
-.panel-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:2px solid var(--line);background:var(--oat)}
-.panel-title{font-family:var(--display);font-weight:700;font-size:14px;white-space:nowrap}
-.chip{font-family:var(--display);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
-  padding:3px 9px;border-radius:999px;border:2px solid var(--pine);white-space:nowrap}
-.chip-mint{background:var(--mint)}
-.chip-quiet{background:transparent;border-color:rgba(32,48,44,.3);color:var(--quiet)}
-.dotrow{display:flex;gap:4px}
-.dotrow i{width:8px;height:8px;border-radius:999px;background:rgba(32,48,44,.22)}
-.paper{position:relative;background:#fff;padding:10px 0}
-/* The ruling is drawn, not an image, so it stays sharp and weighs nothing. */
-.paper::before{content:"";position:absolute;inset:0;
-  background:repeating-linear-gradient(to bottom,transparent 0 21px,rgba(32,48,44,.13) 21px 22px)}
-.paper-grid::before{background:
-  repeating-linear-gradient(to bottom,transparent 0 21px,rgba(32,48,44,.10) 21px 22px),
-  repeating-linear-gradient(to right,transparent 0 21px,rgba(32,48,44,.07) 21px 22px)}
-.ink{position:relative;display:block;width:100%;height:auto}
-.panel-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:2px solid var(--line);background:var(--oat)}
-.panel-foot .small{font-size:12px;color:var(--quiet)}
-.faces{display:flex}
-.faces i{width:22px;height:22px;margin-right:-6px;border-radius:999px;border:2px solid var(--pine);background:var(--mint);
-  font-family:var(--display);font-size:9px;font-weight:700;font-style:normal;display:flex;align-items:center;justify-content:center}
-.faces i:last-child{background:var(--oat);color:var(--quiet)}
-.tooltip{position:absolute;right:10px;bottom:8px;background:var(--pine);color:var(--oat);
-  font-family:var(--display);font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;white-space:nowrap}
-.score{margin-left:auto;font-family:var(--display);font-size:22px;font-weight:700;line-height:1}
-.score .of{font-size:13px;color:var(--quiet)}
-.feedback{margin:0;padding:12px 14px;font-size:14px;line-height:1.45;color:var(--pine)}
-
-/* Placement. Percentages so the stack keeps its shape as the column narrows. */
-.panel-a{left:0;top:0;width:66%;transform:rotate(-4deg)}
-.panel-b{right:0;top:21%;width:66%;transform:rotate(3deg);z-index:2}
-.panel-c{left:6%;bottom:0;width:60%;transform:rotate(-2deg);z-index:3}
-@media(max-width:520px){
-  .panel-a{width:76%}
-  .panel-b{width:76%;top:20%}
-  .panel-c{width:70%;left:2%}
-  .hero-art{min-height:300px}
-}
 /* ---- the hero is a sheet of ruled notebook paper lying on the oat desk ----
    Paper for comfort (ruling, a margin line, punched holes, grain), and the
-   crisp app panels and a live chip on top of it for the technology. */
+   crisp devices on top of it for the technology. */
 .hero-sec{position:relative;padding:40px 0 40px}
 .sheet-wrap{max-width:1200px}
 .sheet{position:relative;background:
@@ -206,19 +154,12 @@ const HERO_CSS = `
   .sheet{overflow:hidden}
   .sheet .hero h1{font-size:clamp(30px,8.6vw,40px)}
   .sheet .hero>*{min-width:0}
-  .live{top:-8%;right:0}
 }
 /* Handwriting, used the way a teacher uses a pen: a note in the margin. */
 .hand{font-family:'Caveat',cursive;font-weight:600;font-size:26px;line-height:1.1;color:#2E7D6B;max-width:none}
 .hand-note{display:flex;align-items:flex-start;gap:6px;margin:6px 0 14px 18px}
 .hand-note svg{flex:none;margin-top:-10px}
-.live{position:absolute;right:2%;top:-2%;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:6px 14px;
-  background:var(--pine);color:var(--oat);border-radius:999px;font-family:var(--display);font-size:13px;font-weight:700;
-  box-shadow:3px 3px 0 0 var(--mint)}
-.live i{width:9px;height:9px;border-radius:999px;background:var(--mint);box-shadow:0 0 0 0 rgba(127,209,174,.7);animation:pulse 1.8s infinite}
-@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(127,209,174,0)}100%{box-shadow:0 0 0 0 rgba(127,209,174,0)}}
-@media (prefers-reduced-motion:reduce){.live i{animation:none}}
-.hero h1{font-size:clamp(40px,6.2vw,68px);line-height:1.02;letter-spacing:-.025em;margin-bottom:22px}
+.hero h1{font-size:clamp(40px,5vw,58px);line-height:1.02;letter-spacing:-.025em;margin-bottom:22px}
 /* A highlighter pass over the punchline, drawn once on load. */
 .hl{white-space:nowrap;padding:0 .08em;margin:0 -.08em;
   background:linear-gradient(transparent 56%,var(--mint) 56%,var(--mint) 90%,transparent 90%) no-repeat 0 0/100% 100%;
@@ -229,19 +170,57 @@ const HERO_CSS = `
 .trust i{flex-shrink:0;width:30px;height:30px;border-radius:999px;background:var(--mint);border:2px solid var(--pine);
   display:flex;align-items:center;justify-content:center;font-style:normal}
 
-/* The panels drift a little, out of step with each other, like paper on a desk. */
-.stamp{position:absolute;right:-6px;bottom:-4px;width:118px;height:118px;z-index:4;transform:rotate(12deg);
-  filter:drop-shadow(3px 3px 0 #20302C)}
-.stamp-ring{transform-origin:60px 60px;animation:spin 24s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@keyframes drift-a{50%{transform:rotate(-5deg) translateY(-6px)}}
-@keyframes drift-b{50%{transform:rotate(2deg) translateY(-9px)}}
-@keyframes drift-c{50%{transform:rotate(-1deg) translateY(-5px)}}
-.panel-a{animation:drift-a 7s ease-in-out infinite}
-.panel-b{animation:drift-b 8s ease-in-out .6s infinite}
-.panel-c{animation:drift-c 6s ease-in-out 1.2s infinite}
-@media(max-width:520px){.stamp{width:88px;height:88px;right:0}}
-@media (prefers-reduced-motion:reduce){.panel,.stamp-ring,.hl{animation:none!important}}
+
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(127,209,174,0)}100%{box-shadow:0 0 0 0 rgba(127,209,174,0)}}
+@media (prefers-reduced-motion:reduce){.hl{animation:none}}
+/* ---- devices ---- */
+.hero-art{position:relative}
+.chip{font-family:var(--display);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  padding:3px 9px;border-radius:999px;border:2px solid var(--pine);white-space:nowrap}
+.chip-mint{background:var(--mint)}
+.dotrow{display:flex;gap:4px}
+.dotrow i{width:8px;height:8px;border-radius:999px;background:rgba(32,48,44,.22)}
+.score{font-family:var(--display);font-size:22px;font-weight:700;line-height:1}
+.score .of{font-size:13px;color:var(--quiet)}
+.devices{min-height:400px}
+@media(min-width:1000px){.devices{min-height:470px}}
+.laptop{position:absolute;left:0;top:4%;width:88%}
+.lap-screen{background:var(--white);border:9px solid var(--pine);border-bottom-width:12px;border-radius:16px 16px 6px 6px;overflow:hidden}
+.lap-base{height:14px;margin:0 -7%;background:var(--pine);border-radius:3px 3px 14px 14px;position:relative}
+.lap-base::after{content:"";position:absolute;left:42%;right:42%;top:0;height:5px;background:#3b4f49;border-radius:0 0 6px 6px}
+.app-bar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--oat);border-bottom:2px solid var(--line)}
+.app-title{font-family:var(--display);font-weight:700;font-size:12px;white-space:nowrap}
+.live-pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;background:var(--pine);color:var(--oat);
+  font-family:var(--display);font-size:10px;font-weight:700;white-space:nowrap}
+.live-pill i{width:7px;height:7px;border-radius:999px;background:var(--mint);animation:pulse 1.8s infinite}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px;background:#F8F6F1}
+.tile{background:#fff;border:2px solid rgba(32,48,44,.25);border-radius:8px;padding:4px}
+.tile-done{border-color:var(--mint)}
+.tile svg{display:block;width:100%;height:auto}
+.tablet{position:absolute;right:4%;bottom:0;width:50%;z-index:2;transform:rotate(3deg);
+  background:var(--pine);border-radius:24px;padding:10px;box-shadow:6px 6px 0 0 var(--mint)}
+.tab-screen{background:#fffefb;border-radius:15px;overflow:hidden;aspect-ratio:3/4;display:flex;flex-direction:column}
+.tab-tools{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:2px solid var(--line);background:var(--oat)}
+.tool{width:14px;height:14px;border-radius:999px;border:2px solid var(--pine);background:#20302C}
+.tool.t2{background:#A3341F}.tool.t3{background:#F5D76E}
+.tool.on{box-shadow:0 0 0 2px var(--mint)}
+.tab-page{margin-left:auto;font-family:var(--display);font-size:9px;font-weight:700;color:var(--quiet);white-space:nowrap}
+.page{position:relative;flex:1;padding:8px 10px;
+  background:repeating-linear-gradient(to bottom,transparent 0 17px,rgba(32,48,44,.09) 17px 18px) 0 4px}
+.page p{margin:0;max-width:none}
+.page-title{font-family:var(--display);font-weight:700;font-size:13px;margin-bottom:4px!important}
+.page-q{font-size:10px;line-height:1.5;color:var(--quiet)}
+.cell,.ans{display:block;width:100%;height:auto;margin:2px 0 4px}
+.caret{position:absolute;left:58%;bottom:22%;width:2px;height:12px;background:#2E7D6B;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.stylus{position:absolute;right:0;bottom:8%;width:10px;height:46%;z-index:3;transform:rotate(14deg);border-radius:6px 6px 3px 3px;
+  background:linear-gradient(to right,#e9e6df,#fff 40%,#d9d5cc);border:2px solid var(--pine)}
+.stylus::after{content:"";position:absolute;left:1px;right:1px;bottom:-9px;height:10px;background:var(--pine);clip-path:polygon(0 0,100% 0,50% 100%)}
+.graded{position:absolute;left:4%;bottom:6%;z-index:4;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--white);
+  border:3px solid var(--pine);border-radius:16px;box-shadow:4px 4px 0 0 var(--pine);transform:rotate(-3deg)}
+@media(max-width:520px){.devices{min-height:330px}.tablet{width:56%}.app-title{display:none}}
+@media (prefers-reduced-motion:reduce){.live-pill i,.caret{animation:none}}
+
 </style>`;
 
 /** One row of "the usual way" against this one. */
