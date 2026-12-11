@@ -21,7 +21,7 @@ import { Button, Chip, ConfirmModal, Input, Menu, Select, buttonClass, type Menu
 import { api, type ClassSummary } from "../lib/api";
 import { useSession } from "../lib/session";
 import { driveFileAsPdf, hasDrivePicker, pickDriveFile } from "../lib/google";
-import { NotebookCard, type ClassNotebook } from "./ClassView";
+import { NotebookCard, ShowArchivedToggle, type ClassNotebook } from "./ClassView";
 import GoogleIcon from "../components/GoogleIcon";
 
 interface TeachingNotebook extends ClassNotebook {
@@ -116,10 +116,14 @@ export default function TeacherNotebooks() {
   const hasClasses = (classes.data?.classes ?? []).some((c) => c.my_role === "teacher");
   // Templates belong to no class, so the class filter only narrows the notebooks below them.
   const templates = all.filter((n) => n.kind === "template");
-  const inClasses = useMemo(
+  const inClassesAll = useMemo(
     () => all.filter((n) => n.kind !== "template" && !n.class_archived && (filter === "all" || n.class_id === filter)),
     [all, filter],
   );
+  // A notebook archived inside a live class stays off this list until asked for.
+  const [showArchivedInClasses, setShowArchivedInClasses] = useState(false);
+  const archivedInClassesCount = inClassesAll.filter((n) => !!n.archived).length;
+  const inClasses = showArchivedInClasses ? inClassesAll : inClassesAll.filter((n) => !n.archived);
   // A class put away takes its notebooks with it: they leave the main list and
   // wait on a shelf below, still openable.
   const archivedNotebooks = useMemo(
@@ -282,12 +286,24 @@ export default function TeacherNotebooks() {
                 <LayoutGrid className="h-5 w-5" strokeWidth={2.5} /> In your classes
                 <Chip tone="quiet">{inClasses.length}</Chip>
               </h2>
-              <Select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show notebooks from" className="ml-auto h-11 w-auto min-w-[12rem]">
+              {archivedInClassesCount > 0 && (
+                <div className="ml-auto">
+                  <ShowArchivedToggle
+                    size="sm"
+                    count={archivedInClassesCount}
+                    shown={showArchivedInClasses}
+                    onToggle={() => setShowArchivedInClasses((v) => !v)}
+                  />
+                </div>
+              )}
+              <Select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show notebooks from" className={`${archivedInClassesCount > 0 ? "" : "ml-auto "}h-11 w-auto min-w-[12rem]`}>
                 <option value="all">All classes</option>
                 {(classes.data?.classes ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
             </div>
-            {inClasses.length === 0 ? (
+            {inClasses.length === 0 && archivedInClassesCount > 0 ? (
+              <EmptyState title="Only archived notebooks here" body="Use Show archived to see them." />
+            ) : inClasses.length === 0 ? (
               <EmptyState title="Nothing here yet" body="Notebooks you make inside a class, or push from a template, show up here." />
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

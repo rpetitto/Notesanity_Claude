@@ -37,6 +37,7 @@ case "$SUITE" in
   ink)         node tests/e2e/ink.mjs "$URL" "$PDF" "$SHOTS" ;;
   backfill)    node tests/e2e/backfill.mjs "$URL" "$PDF" "$SHOTS" ;;
   assignment-save) node tests/e2e/assignment-save.mjs "$URL" "$PDF" "$SHOTS" ;;
+  archived-notebooks) node tests/e2e/archived-notebooks.mjs "$URL" "$PDF" "$SHOTS" ;;
   perf)        node tests/e2e/perf.mjs "$URL" "${PERF_PDF:-$PDF}" "${PERF_OUT:-$SHOTS}" ;;   # timings, not a test
   demo)        node scripts/record-demo.mjs "$URL" public/media ;;   # the landing page's recording, not a test
   *) echo "unknown suite: $SUITE"; exit 2 ;;

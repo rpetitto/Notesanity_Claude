@@ -964,6 +964,26 @@ function DeleteClassModal({
   );
 }
 
+/**
+ * "Show archived (N)" — archived notebooks stay off a list until asked for.
+ * Only rendered when there's something archived to show.
+ */
+export function ShowArchivedToggle({
+  count, shown, onToggle, size = "md",
+}: { count: number; shown: boolean; onToggle: () => void; size?: "sm" | "md" }) {
+  return (
+    <Button
+      size={size}
+      variant={shown ? "primary" : "secondary"}
+      aria-pressed={shown}
+      onClick={onToggle}
+    >
+      <Archive className="h-4 w-4" strokeWidth={2.5} />
+      {shown ? "Hide archived" : "Show archived"} ({count})
+    </Button>
+  );
+}
+
 export function NotebookCard({
   nb, to, byline, menu, selected, onSelect,
 }: {
@@ -1188,6 +1208,14 @@ export default function ClassView() {
   // is only about where they sit on the page.
   const allNotebooks = useMemo(() => classQ.data?.notebooks ?? [], [classQ.data]);
   const classNotebooks = useMemo(() => allNotebooks.filter((n) => n.kind !== "student"), [allNotebooks]);
+  // Archived notebooks are put away: hidden from the grid until the teacher
+  // asks for them with the "Show archived" toggle.
+  const [showArchivedNotebooks, setShowArchivedNotebooks] = useState(false);
+  const archivedNotebookCount = useMemo(() => classNotebooks.filter((n) => !!n.archived).length, [classNotebooks]);
+  const visibleClassNotebooks = useMemo(
+    () => (showArchivedNotebooks ? classNotebooks : classNotebooks.filter((n) => !n.archived)),
+    [classNotebooks, showArchivedNotebooks],
+  );
   const studentNotebooks = useMemo(
     () => allNotebooks
       .filter((n) => n.kind === "student")
@@ -1595,7 +1623,16 @@ export default function ClassView() {
                 where a teacher is already looking — repeating them above it
                 would just be the same row twice. */}
             {isTeacher && classNotebooks.length > 0 && (
-              <div data-tour="notebook-actions" className="mb-4 flex flex-wrap justify-end gap-2">{notebookActions}</div>
+              <div data-tour="notebook-actions" className="mb-4 flex flex-wrap justify-end gap-2">
+                {archivedNotebookCount > 0 && (
+                  <ShowArchivedToggle
+                    count={archivedNotebookCount}
+                    shown={showArchivedNotebooks}
+                    onToggle={() => setShowArchivedNotebooks((v) => !v)}
+                  />
+                )}
+                {notebookActions}
+              </div>
             )}
             {classNotebooks.length === 0 ? (
               <EmptyState
@@ -1605,9 +1642,13 @@ export default function ClassView() {
                   : "Your teacher hasn't shared a notebook with this class yet."}
                 action={isTeacher ? <div data-tour="notebook-actions" className="flex flex-wrap justify-center gap-2">{notebookActions}</div> : undefined}
               />
+            ) : visibleClassNotebooks.length === 0 ? (
+              <p className="rounded-[22px] border-[3px] border-dashed border-pine/25 p-6 text-center text-[16px] text-pine/70">
+                Every notebook in this class is archived. Use <span className="font-bold">Show archived</span> to see them.
+              </p>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {classNotebooks.map((nb) => (
+                {visibleClassNotebooks.map((nb) => (
                   <NotebookCard
                     key={nb.id}
                     nb={nb}
