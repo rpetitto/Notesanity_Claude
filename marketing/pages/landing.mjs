@@ -165,10 +165,6 @@ const HERO_CSS = `
   background:linear-gradient(transparent 56%,var(--mint) 56%,var(--mint) 90%,transparent 90%) no-repeat 0 0/100% 100%;
   animation:hl-draw .9s cubic-bezier(.6,0,.2,1) .35s both}
 @keyframes hl-draw{from{background-size:0 100%}}
-.trust{display:inline-flex;align-items:center;gap:10px;margin:22px 0 0;padding:8px 16px 8px 8px;border:2px solid var(--pine);
-  border-radius:22px;background:var(--white);font-size:15px;font-weight:700;max-width:none}
-.trust i{flex-shrink:0;width:30px;height:30px;border-radius:999px;background:var(--mint);border:2px solid var(--pine);
-  display:flex;align-items:center;justify-content:center;font-style:normal}
 
 
 @keyframes pulse{70%{box-shadow:0 0 0 9px rgba(127,209,174,0)}100%{box-shadow:0 0 0 0 rgba(127,209,174,0)}}
@@ -248,6 +244,8 @@ const PAGE_CSS = `
 .works li{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:2px solid var(--line);border-radius:999px;
   background:var(--white);font-family:var(--display);font-size:15px;font-weight:700}
 .works img{width:20px;height:20px}
+/* One row on a desktop-wide screen; narrower screens wrap as before. */
+@media(min-width:1040px){.works{flex-wrap:nowrap;gap:10px}.works li{padding:0 14px;white-space:nowrap}.works-label{margin-right:2px}}
 
 /* ---- a full-width pine band, for the two moments that should land hardest ---- */
 .band{background:var(--pine);color:var(--oat);padding:80px 0;border-block:3px solid var(--pine)}
@@ -364,15 +362,6 @@ ${PAGE_CSS}
         <svg width="34" height="30" viewBox="0 0 34 30" fill="none" stroke="#2E7D6B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M30 26C22 24 12 18 8 5M3 11l5-7 6 5"/></svg>
         <span class="hand">no card, no printer</span>
       </p>
-      <p class="small quiet">
-        ${BETA_FREE
-          ? `<span class="beta">Beta</span>&nbsp;Free while we're in beta, with a full semester's notice before that changes — see <a href="/pricing">pricing</a>.`
-          : `Free to start, Pro when you outgrow it — see <a href="/pricing">pricing</a>.`}
-      </p>
-      <p class="trust">
-        <i aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#20302C" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6-9 6zM7 12.5V17c3 2.5 7 2.5 10 0v-4.5"/></svg></i>
-        Built by a teacher at Woodward Academy, used by its students.
-      </p>
     </div>
     ${HERO_ART}
   </div>
@@ -409,7 +398,7 @@ ${PAGE_CSS}
       ${contrast("Open each file and read question 1 thirty times", "Check question 1 for the whole class at once — the answer key has done the easy part")}
       ${contrast("Copy every grade into Classroom by hand", "Post the assignment to Classroom from here, and returned grades land in its gradebook")}
     </ul>
-    <p class="small quiet" style="margin:16px 0 0">
+    <p class="small quiet" style="margin:16px 0 0;max-width:none">
       Coming from Kami, OneNote or Google Classroom on its own?
       <a href="/compare">See how Notesanity compares</a>.
     </p>
