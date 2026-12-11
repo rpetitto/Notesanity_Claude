@@ -212,3 +212,25 @@ a {
   #print-root img { display: block; width: 100%; height: auto; break-after: page; page-break-after: always; }
   #print-root img:last-child { break-after: auto; page-break-after: auto; }
 }
+
+/**
+ * A menu or popover that may be taller than the screen (see lib/menuFit.ts).
+ * It scrolls on its own without dragging the page behind it along, and a soft
+ * shade appears at whichever edge has more rows past it, so a cut-off menu
+ * reads as "keep going" rather than "that's all". The shades are the classic
+ * local/scroll background pair: the white covers ride with the content and hide
+ * the shade at an end that has nothing further.
+ */
+.menu-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-pine) 35%, transparent) transparent;
+  background:
+    linear-gradient(#fff 30%, rgb(255 255 255 / 0)) top / 100% 28px no-repeat local,
+    linear-gradient(rgb(255 255 255 / 0), #fff 70%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgb(32 48 44 / 0.22), transparent) top / 100% 12px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgb(32 48 44 / 0.22), transparent) bottom / 100% 12px no-repeat scroll,
+    #fff;
+}

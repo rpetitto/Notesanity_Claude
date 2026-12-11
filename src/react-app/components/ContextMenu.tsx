@@ -20,6 +20,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { Check, Minus, Plus } from "lucide-react";
 import { cn } from "../lib/utils";
+import { fitMenu, naturalHeight } from "../lib/menuFit";
 
 export type ContextEntry =
   | {
@@ -53,6 +54,11 @@ export interface ContextMenuSpec {
   /** Viewport coordinates of the press. */
   x: number;
   y: number;
+  /**
+   * For a menu hanging off a button: the button's top edge, so a menu that
+   * has to open upwards sits above the button instead of over it.
+   */
+  above?: number;
   /** Names the thing the menu is about: "Text box", "Your note". */
   title?: string;
   entries: ContextEntry[];
@@ -148,9 +154,9 @@ export function watchLongPress(e: { pointerType: string; isPrimary: boolean; cli
 }
 
 /** Where to open a menu for an element that has no pointer position — a "…" button, Shift+F10. */
-export function pointFor(el: Element | null): { x: number; y: number } {
+export function pointFor(el: Element | null): { x: number; y: number; above?: number } {
   const r = el?.getBoundingClientRect();
-  return r ? { x: r.left + Math.min(r.width, 24), y: r.bottom } : { x: 24, y: 24 };
+  return r ? { x: r.left + Math.min(r.width, 24), y: r.bottom, above: r.top } : { x: 24, y: 24 };
 }
 
 /** ⌘ on Apple keyboards, Ctrl elsewhere — for the shortcut hints only. */
@@ -161,7 +167,7 @@ const FOCUSABLE = "[data-menu-focus]";
 export function ContextMenuHost() {
   const [spec, setSpec] = useState<ContextMenuSpec | null>(null);
   const [ring, setRing] = useState<{ x: number; y: number } | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [sheet, setSheet] = useState(false);
@@ -193,10 +199,11 @@ export function ContextMenuHost() {
     const r = panel.current.getBoundingClientRect();
     const pad = 8;
     let left = spec.x;
-    let top = spec.y;
     if (left + r.width > window.innerWidth - pad) left = Math.max(pad, spec.x - r.width);
-    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, spec.y - r.height);
-    setPos({ left, top });
+    // A long menu ("Add element") can be taller than the room either side of
+    // the press: it then scrolls rather than running off the screen.
+    const { top, maxHeight } = fitMenu({ top: spec.above ?? spec.y, bottom: spec.y }, naturalHeight(panel.current));
+    setPos({ left, top, maxHeight });
   }, [spec, sheet]);
 
   useEffect(() => {
@@ -363,7 +370,7 @@ export function ContextMenuHost() {
             ref={panel}
             role="menu"
             aria-label={spec.title ?? "Actions"}
-            className="relative max-h-[80vh] w-full overflow-y-auto rounded-t-[22px] border-[3px] border-pine bg-white pb-2 shadow-xl"
+            className="menu-scroll relative max-h-[80dvh] w-full rounded-t-[22px] border-[3px] border-pine bg-white pb-2 shadow-xl"
             style={{ paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom))" }}
           >
             <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-pine/20" aria-hidden />
@@ -376,8 +383,8 @@ export function ContextMenuHost() {
           role="menu"
           aria-label={spec.title ?? "Actions"}
           onContextMenu={(e) => e.preventDefault()}
-          className="fixed z-[70] w-[264px] overflow-hidden rounded-[16px] border-[3px] border-pine bg-white py-1 shadow-[4px_4px_0_0_var(--color-pine)]"
-          style={{ left: pos?.left ?? spec.x, top: pos?.top ?? spec.y, visibility: pos ? "visible" : "hidden" }}
+          className="menu-scroll fixed z-[70] w-[264px] rounded-[16px] border-[3px] border-pine bg-white py-1 shadow-[4px_4px_0_0_var(--color-pine)]"
+          style={{ left: pos?.left ?? spec.x, top: pos?.top ?? spec.y, maxHeight: pos?.maxHeight, visibility: pos ? "visible" : "hidden" }}
         >
           {body}
         </div>

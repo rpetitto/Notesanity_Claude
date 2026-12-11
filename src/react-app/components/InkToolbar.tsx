@@ -28,6 +28,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { fitMenu, naturalHeight } from "../lib/menuFit";
 import {
   Eraser, Highlighter, MessageSquarePlus, MousePointer2, Pen, Smile, Trash2, Type, Redo2, Undo2,
   Shapes, Minus, ArrowUpRight, Square, Circle, ChevronDown, Check, Eye, MoreHorizontal,
@@ -444,13 +445,16 @@ function ToolOptions({
   onClose: (refocus: boolean) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     const r = anchor?.getBoundingClientRect();
     const w = panel.current?.offsetWidth ?? 320;
-    if (!r) return;
-    setPos({ left: Math.max(8, Math.min(r.left - 40, window.innerWidth - w - 8)), top: r.bottom + 8 });
+    if (!r || !panel.current) return;
+    // Pen options run long (colors, sizes, finger drawing, clear page): on a
+    // phone held sideways they scroll instead of running off the bottom.
+    const { top, maxHeight } = fitMenu({ top: r.top, bottom: r.bottom }, naturalHeight(panel.current), 8);
+    setPos({ left: Math.max(8, Math.min(r.left - 40, window.innerWidth - w - 8)), top, maxHeight });
   }, [anchor]);
 
   // The latest onClose, without re-running the effect below every render —
@@ -505,8 +509,8 @@ function ToolOptions({
       id="ink-tool-options"
       role="dialog"
       aria-label={`${label} options`}
-      className="fixed z-[65] grid w-[min(340px,calc(100vw-16px))] gap-4 rounded-[16px] border-[3px] border-pine bg-white p-4 shadow-[4px_4px_0_0_var(--color-pine)]"
-      style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0 }}
+      className="menu-scroll fixed z-[65] grid w-[min(340px,calc(100vw-16px))] gap-4 rounded-[16px] border-[3px] border-pine bg-white p-4 shadow-[4px_4px_0_0_var(--color-pine)]"
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0, maxHeight: pos?.maxHeight }}
     >
       {colors && (
         <div>

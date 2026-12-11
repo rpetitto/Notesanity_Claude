@@ -10,11 +10,12 @@
  * that has come back done. Everything else is Pine on Oat.
  */
 
-import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
+import { fitMenu, naturalHeight } from "../lib/menuFit";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md" | "lg";
@@ -325,7 +326,8 @@ export function Menu({
    * a menu rendered inside one is a menu with its bottom half sliced off. The
    * cost is positioning it by hand, which is this.
    */
-  const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [at, setAt] = useState<{ top: number; left: number; width: number; maxHeight?: number } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const place = useCallback(() => {
     const el = triggerRef.current;
@@ -343,20 +345,33 @@ export function Menu({
     setAt({ top, left, width });
   }, [align, items.length]);
 
+  // The estimate above is only a first guess; once the panel is drawn its real
+  // height decides whether it opens below, above, or caps itself and scrolls.
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    const t = triggerRef.current;
+    if (!open || !el || !t || at?.maxHeight !== undefined) return;
+    const r = t.getBoundingClientRect();
+    const { top, maxHeight } = fitMenu({ top: r.top, bottom: r.bottom }, naturalHeight(el), 8);
+    setAt((prev) => (prev ? { ...prev, top, maxHeight } : prev));
+  }, [open, at]);
+
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     // Scrolling or resizing while it's open moves the trigger out from under
-    // the panel, so the panel goes rather than drifting away from its button.
+    // the panel, so the panel goes rather than drifting away from its button —
+    // except a scroll inside a long panel, which is someone reaching its end.
+    const onScroll = (e: Event) => { if (!panelRef.current?.contains(e.target as Node)) close(); };
     window.addEventListener("pointerdown", close);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     return () => {
       window.removeEventListener("pointerdown", close);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", close);
     };
   }, [open]);
@@ -404,12 +419,13 @@ export function Menu({
 
       {open && at && createPortal(
         <div
+          ref={panelRef}
           role="menu"
-          style={{ top: at.top, left: at.left, width: at.width }}
+          style={{ top: at.top, left: at.left, width: at.width, maxHeight: at.maxHeight, visibility: at.maxHeight === undefined ? "hidden" : undefined }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           className={cn(
-            "fixed z-[60] overflow-hidden rounded-[16px]",
+            "menu-scroll fixed z-[60] rounded-[16px]",
             "border-[3px] border-pine bg-white shadow-[4px_4px_0_0_var(--color-pine)]",
           )}
         >
