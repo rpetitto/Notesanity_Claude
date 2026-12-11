@@ -38,6 +38,13 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 11, 2026",
+    "Long menus you can reach the end of.",
+    [
+      ["fixed", "<b>Long menus scroll.</b> <b>Add element</b>, <b>Add page</b>, the &#8943; menus, your account menu and the pen options used to open taller than the screen on an iPad, a phone held sideways or a short laptop, and the last few choices, like <b>Find blanks on this page</b>, couldn't be reached. They now stop at the edge of the screen and scroll, with a soft shade at the bottom when there's more below."],
+    ],
+  ],
+  [
     "November 4, 2026",
     "Answer keys that check the work for you, the whole class's pages live on one screen, worksheets you can hand a colleague, and due dates for one student.",
     [
