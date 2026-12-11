@@ -92,6 +92,9 @@ const TOL = 1.5;
 
 /** What a numbered answer cell has in its corner: "1.", "2)", "(c)", "b." — and nothing else. */
 const NUMBERING = /^\(?(\d{1,2}|[a-z])[.)]?$/i;
+/** Luminance below which a pixel is ink: strict for a scan, loose for a clean rendering where answer lines are often pale grey. */
+const SCAN_INK = 140;
+const PAGE_INK = 215;
 /** Dashes and dots further apart than this aren't one dashed line. */
 const MAX_DASH_GAP = 6;
 
@@ -622,8 +625,20 @@ function joinDashes(hs: HRule[], vs: VRule[]): { hs: HRule[]; vs: VRule[] } {
  * is also full of long dark runs, and without it every gap between letters
  * came back as a line to write on.
  */
-async function fromPixels(page: PDFPageProxy, vp: { width: number; height: number }): Promise<FieldCandidate[]> {
-  if (typeof document === "undefined") return [];
+interface PixelRules { hs: HRule[]; vs: VRule[]; inked: (r: Rect) => boolean }
+
+/**
+ * The rules a page shows, read off a rendering of it.
+ *
+ * `cut` is how dark a pixel must be to count as ink. A scan needs a strict
+ * one, or paper grain and shadows become lines; a document page renders
+ * cleanly and can afford a loose one, which is what lets a pale grey answer
+ * line count. That matters because plenty of documents never draw their lines
+ * as lines: a web page's ruled answer area is usually a CSS gradient, which
+ * Chrome prints as a pattern fill that the drawing pass can't see as a rule.
+ */
+async function rulesFromPixels(page: PDFPageProxy, vp: { width: number; height: number }, cut: number): Promise<PixelRules | null> {
+  if (typeof document === "undefined") return null;
 
   // Enough resolution to resolve a hairline, not so much that a phone stalls.
   const scale = Math.max(0.8, Math.min(2, 1100 / vp.width));
@@ -631,16 +646,31 @@ async function fromPixels(page: PDFPageProxy, vp: { width: number; height: numbe
   canvas.width = Math.floor(vp.width * scale);
   canvas.height = Math.floor(vp.height * scale);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return [];
+  if (!ctx) return null;
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale }) }).promise;
 
   const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const dark = new Uint8Array(width * height);
+  /** Properly dark ink, whatever `cut` is: what a rule's weight is measured in. */
+  const strong = new Uint8Array(width * height);
   for (let i = 0, p = 0; i < dark.length; i++, p += 4) {
-    dark[i] = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114 < 140 ? 1 : 0;
+    const lum = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+    dark[i] = lum < cut ? 1 : 0;
+    strong[i] = lum < SCAN_INK ? 1 : 0;
   }
+  /**
+   * How heavy a rule looks: the rows of it in properly dark ink, down its
+   * middle. A pale hairline smeared over three pixels by anti-aliasing weighs
+   * nothing; the bar under a heading weighs what it looks like.
+   */
+  const weightOf = (r: { a0: number; a1: number; c0: number; c1: number }) => {
+    const mid = Math.floor((r.a0 + r.a1) / 2);
+    let n = 0;
+    for (let c = r.c0; c <= r.c1; c++) n += strong[c * width + mid];
+    return n / scale;
+  };
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : dark[y * width + x]);
 
   /**
@@ -689,7 +719,7 @@ async function fromPixels(page: PDFPageProxy, vp: { width: number; height: numbe
   for (const r of runs(MIN_CELL_W * scale, (a, c) => at(a, c), width, height)) {
     if (r.c1 - r.c0 + 1 > maxThick) continue;
     if (!lightBeside((a, c) => at(a, c), r.a0, r.a1, r.c0 - 2) || !lightBeside((a, c) => at(a, c), r.a0, r.a1, r.c1 + 2)) continue;
-    hs.push({ x0: r.a0 / scale, x1: r.a1 / scale, y: (r.c0 + r.c1 + 1) / 2 / scale });
+    hs.push({ x0: r.a0 / scale, x1: r.a1 / scale, y: (r.c0 + r.c1 + 1) / 2 / scale, t: weightOf(r) });
   }
   const vs: VRule[] = [];
   for (const r of runs(MIN_FIELD * scale, (a, c) => at(c, a), height, width)) {
@@ -710,8 +740,23 @@ async function fromPixels(page: PDFPageProxy, vp: { width: number; height: numbe
     return n > 0.01 * (x1 - x0) * (y1 - y0);
   };
 
-  return cellsFromRules(hs, vs, vp, (r) => ({ full: inked(r) }));
+  return { hs, vs, inked };
 }
+
+/**
+ * Blanks on a page that is only a picture: its rules, from its pixels, with
+ * "empty" judged by ink since there is no text to go by.
+ */
+async function fromPixels(page: PDFPageProxy, vp: { width: number; height: number }): Promise<FieldCandidate[]> {
+  const found = await rulesFromPixels(page, vp, SCAN_INK);
+  return found ? cellsFromRules(found.hs, found.vs, vp, (r) => ({ full: found.inked(r) })) : [];
+}
+
+/** A rule seen in the pixels that the drawing pass already has. */
+const sameH = (a: HRule, b: HRule) => Math.abs(a.y - b.y) <= 2
+  && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.8 * Math.min(a.x1 - a.x0, b.x1 - b.x0);
+const sameV = (a: VRule, b: VRule) => Math.abs(a.x - b.x) <= 2
+  && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.8 * Math.min(a.y1 - a.y0, b.y1 - b.y0);
 
 /* --------------------------------------------------------------- main */
 
@@ -769,7 +814,20 @@ export async function detectFieldsOnPage(
   };
 
   const touched = (r: Rect) => text.text.some((t) => overlap(r, t) > 0);
-  const ruled = cellsFromRules(drawn.hs, drawn.vs, vp, look, touched);
+
+  // The rules as the page shows them, added to the rules as it draws them:
+  // a line painted as a gradient or a picture only exists in the pixels. A
+  // page that is just a picture is left to the scan pass below.
+  const hasDocument = text.text.length > 0 || drawn.hs.length > 0;
+  const seen = hasDocument ? await rulesFromPixels(page, vp, PAGE_INK).catch(() => null) : null;
+  // Strokes of letters are runs of pixels too — the stem of an "l" is a short
+  // vertical — so anything seen inside a word is the word.
+  const inWords = (x: number, y: number) => text.text.some((t) => x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h);
+  const hs = [...drawn.hs, ...(seen?.hs ?? []).filter((h) =>
+    !drawn.hs.some((d) => sameH(d, h)) && !inWords((h.x0 + h.x1) / 2, h.y))];
+  const vs = [...drawn.vs, ...(seen?.vs ?? []).filter((v) =>
+    !drawn.vs.some((d) => sameV(d, v)) && !inWords(v.x, (v.y0 + v.y1) / 2))];
+  const ruled = cellsFromRules(hs, vs, vp, look, touched);
 
   // Nothing in the document itself: this is a photograph of a worksheet, so
   // look at the pixels instead.
