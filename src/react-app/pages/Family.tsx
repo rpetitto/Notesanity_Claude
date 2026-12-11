@@ -20,6 +20,7 @@ import type { ToolState } from "../components/PageCanvas";
 import { api, type FieldRec, type LayerRec, type PageRec } from "../lib/api";
 import { parseLayer, PEN_COLORS } from "../lib/ink";
 import { cn, dueLabel } from "../lib/utils";
+import { useBackTo } from "../lib/useBackTo";
 
 interface Child {
   id: string;
@@ -357,6 +358,7 @@ export function FamilyNotebookView() {
   const [params] = useSearchParams();
   const pages = params.get("pages") ?? "";
   const title = params.get("title");
+  const goBack = useBackTo(`/family/${studentId}`);
   const q = useQuery({
     queryKey: ["family-work", studentId, notebookId, pages],
     queryFn: () => api.get<FamilyWork>(
@@ -382,9 +384,9 @@ export function FamilyNotebookView() {
   return (
     <div className="flex h-dvh flex-col bg-oat">
       <header className="flex flex-wrap items-center gap-3 border-b-[3px] border-pine/15 bg-white px-4 py-2.5">
-        <Link to={`/family/${studentId}`} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-oat">
+        <button type="button" onClick={goBack} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-oat">
           <ArrowLeft className="h-5 w-5" strokeWidth={2.5} />
-        </Link>
+        </button>
         <div className="min-w-0 flex-1">
           <div className="truncate font-display text-[18px] text-pine">{title || q.data?.notebook.title || "…"}</div>
           <div className="text-[16px] text-pine/70">Looking only — nothing here can be changed</div>
