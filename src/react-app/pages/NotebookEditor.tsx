@@ -2387,7 +2387,7 @@ function AppearancePopover({
   return (
     <div
       ref={popRef}
-      className="absolute right-3 top-full z-30 mt-2 w-72 rounded-[22px] border-[3px] border-pine bg-white p-4 shadow-[6px_6px_0_0_var(--color-pine)]"
+      className="menu-scroll absolute right-3 top-full z-30 mt-2 max-h-[calc(100dvh-96px)] w-72 rounded-[22px] border-[3px] border-pine bg-white p-4 shadow-[6px_6px_0_0_var(--color-pine)]"
     >
       <h3 className="font-display text-[16px] font-bold text-pine">Appearance</h3>
       <p className="mt-1 text-[16px] leading-relaxed text-pine/70">

@@ -141,7 +141,7 @@ function AccountMenu() {
           ref={panel}
           role="menu"
           aria-label="Account"
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-[22px] border-[3px] border-pine bg-white shadow-[4px_4px_0_0_var(--color-pine)]"
+          className="menu-scroll absolute right-0 top-[calc(100%+8px)] z-50 max-h-[calc(100dvh-88px)] w-[min(320px,calc(100vw-24px))] rounded-[22px] border-[3px] border-pine bg-white shadow-[4px_4px_0_0_var(--color-pine)]"
         >
           <div className="flex items-center gap-3 border-b-2 border-pine/12 bg-oat/60 px-4 py-4">
             <Avatar name={user.name} picture={user.picture} size={48} />
