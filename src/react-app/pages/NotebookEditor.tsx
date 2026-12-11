@@ -689,7 +689,7 @@ export default function NotebookEditor() {
       setCandidates(found);
       if (!found.length) {
         toast("Nothing to fill in found on this page", {
-          description: "It looks for lines to write on, empty table cells and rows of underscores. If the page has none of those, draw the boxes where you want them.",
+          description: "It looks for lines to write on, empty boxes and table cells, and rows of underscores. If the page has none of those, draw the boxes where you want them.",
         });
       }
     } catch (e) {

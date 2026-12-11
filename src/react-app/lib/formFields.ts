@@ -22,6 +22,11 @@
  * text. That pass only runs when the document itself yields nothing, so a
  * normal PDF never pays for a second render.
  *
+ * Worksheets printed from a browser need their own allowances: answer lines
+ * that run margin to margin, half a page left empty under a prompt, a label
+ * and its blank sharing one cell ("Length (cm):  "), a "1." in the corner of
+ * an answer cell, and dashed borders painted as rows of tiny rectangles.
+ *
  * Everything returned is in page units — the same space as `fields.x/y/w/h`
  * and `pages.width/height` — so a candidate is a field record already.
  */
@@ -41,8 +46,8 @@ export interface FieldCandidate {
 }
 
 interface Rect { x: number; y: number; w: number; h: number }
-/** A horizontal rule in page units. */
-interface HRule { x0: number; x1: number; y: number }
+/** A horizontal rule in page units, with its stroke weight when the drawing says. */
+interface HRule { x0: number; x1: number; y: number; t?: number }
 /** A vertical rule in page units. */
 interface VRule { x: number; y0: number; y1: number }
 
@@ -59,16 +64,36 @@ const MIN_BOX = 8;
 const MAX_BOX = 20;
 /** Room to write, whatever the type size. Matches the editor's own text default. */
 const MIN_FIELD_H = 18;
-/** Taller than an inch and a "cell" is a section of the page, not a blank in it. */
-const MAX_CELL_H = 72;
-/** A rule this close to the page's full width is a frame, not a line to write on. */
-const FRAME_SHARE = 0.9;
+/**
+ * Share of the page's height a cell may take and still be a blank. Worksheets
+ * leave whole half-pages empty under a prompt for working out, so this is
+ * generous; a box that holds anything is "occupied" and dropped regardless.
+ */
+const MAX_CELL_SHARE = 0.75;
+/**
+ * How close to the paper's edge a rule must run, at both ends, to be the
+ * page's own frame. Measured from the edge rather than as a share of the
+ * width: a worksheet printed from a browser or Word with narrow margins has
+ * answer lines that span 90% of the page, and they are still lines.
+ */
+const FRAME_EDGE = 0.03;
+/** A free-standing rule heavier than this is a heading's underline, not a line to write on. */
+const MAX_WRITING_RULE = 1.6;
+/** Text starting this close under a free-standing rule makes it a separator (a footer's rule). */
+const SEPARATOR_GAP = 4.5;
+/** Writing lines this close together, stacked under one prompt, are one answer. */
+const MAX_LINE_GAP = 40;
 /** Share of a candidate's area that may sit under an existing field before it's a duplicate. */
 const MAX_OVERLAP = 0.4;
 /** The editor's own tap-vs-drag floor: below this the UI wouldn't call it a field either. */
 const MIN_FIELD = 8;
 /** How far apart two coordinates can be and still be the same line. */
 const TOL = 1.5;
+
+/** What a numbered answer cell has in its corner: "1.", "2)", "(c)", "b." — and nothing else. */
+const NUMBERING = /^\(?(\d{1,2}|[a-z])[.)]?$/i;
+/** Dashes and dots further apart than this aren't one dashed line. */
+const MAX_DASH_GAP = 6;
 
 /** Glyphs that draw an empty tick box. Not Wingdings — there, which character is a box depends on the font. */
 const BOX_GLYPHS = /[☐□▢◻◽❑]/;
@@ -132,6 +157,8 @@ interface TextPass {
   found: FieldCandidate[];
   /** Where every piece of visible text sits, so a box isn't dropped over it. */
   text: Rect[];
+  /** The same pieces with what they say, for telling a label ("Length (cm):") from a prompt. */
+  words: { r: Rect; str: string }[];
 }
 
 /**
@@ -145,6 +172,7 @@ interface TextPass {
 async function fromText(page: PDFPageProxy, transform: Matrix): Promise<TextPass> {
   const found: FieldCandidate[] = [];
   const text: Rect[] = [];
+  const words: { r: Rect; str: string }[] = [];
   const content = await page.getTextContent();
 
   for (const item of content.items) {
@@ -156,7 +184,9 @@ async function fromText(page: PDFPageProxy, transform: Matrix): Promise<TextPass
       // The glyphs hang from the baseline: most of the em above it, a little below.
       const [bx, by] = apply(transform, t[4], t[5]);
       const h = item.height || size;
-      text.push({ x: bx, y: by - h * 0.8, w: item.width || 0, h });
+      const r = { x: bx, y: by - h * 0.8, w: item.width || 0, h };
+      text.push(r);
+      words.push({ r, str: item.str });
     }
 
     if (BOX_GLYPHS.test(item.str)) {
@@ -192,7 +222,7 @@ async function fromText(page: PDFPageProxy, transform: Matrix): Promise<TextPass
       });
     }
   }
-  return { found, text };
+  return { found, text, words };
 }
 
 /* -------------------------------------------------------------- rules */
@@ -206,18 +236,38 @@ async function fromText(page: PDFPageProxy, transform: Matrix): Promise<TextPass
  * that spans it. Where verticals only drop from it, it is the *top* of a row
  * and nothing is written on it at all.
  *
- * `occupied` says whether a box already has something in it — text, a
- * picture, ink — which is what separates the header row from the empty one
- * beneath it. The rules themselves can't tell.
+ * `look` says what a box already has in it — text, a picture, ink — which is
+ * what separates the header row from the empty one beneath it. The rules
+ * themselves can't tell. Where it can, it also says where the text sits, so
+ * that a cell holding only a label ("Length (cm):", or a "1." in the corner)
+ * still offers the room beside it.
  */
+interface Contents {
+  full: boolean;
+  /** The text inside, when that is all there is and none of it crosses the box's edge. */
+  label?: { box: Rect; str: string; lineH: number };
+}
+
+/** A rule that runs to within a hair of both edges of the paper is the page's border. */
+const isFrame = (x0: number, x1: number, pageWidth: number) =>
+  x0 <= FRAME_EDGE * pageWidth && x1 >= (1 - FRAME_EDGE) * pageWidth;
+
 function cellsFromRules(
   hs: HRule[],
   vs: VRule[],
-  pageWidth: number,
-  occupied: (r: Rect) => boolean,
+  page: { width: number; height: number },
+  look: (r: Rect) => Contents,
+  /** Whether any text at all touches a box — for the strip under a rule, where a sliver of a word counts. */
+  touched: (r: Rect) => boolean = (r) => look(r).full,
 ): FieldCandidate[] {
   const found: FieldCandidate[] = [];
+  /** Writing lines, kept apart so the ones stacked under one prompt can become one box. */
+  const lines: Rect[] = [];
+  /** Cells that hold only a label ending in a colon: blanks to the label's right, unless the blank is the row below. */
+  const labelled: Rect[] = [];
   const sorted = [...hs].sort((a, b) => a.y - b.y);
+  const maxCellH = MAX_CELL_SHARE * page.height;
+  const occupied = (r: Rect) => look(r).full;
 
   for (const h of sorted) {
     const width = h.x1 - h.x0;
@@ -230,22 +280,26 @@ function cellsFromRules(
     const dropping = touching.some((v) => v.y1 > h.y + MIN_FIELD);
 
     if (!rising.length) {
-      // A plain line to write on — unless it is the top edge of a table, or
-      // the page's own frame.
-      if (dropping || width < MIN_RULE_W || width >= FRAME_SHARE * pageWidth) continue;
+      // A plain line to write on — unless it is the top edge of a table, the
+      // page's own frame, or the heavy rule under a heading.
+      if (dropping || width < MIN_RULE_W || isFrame(h.x0, h.x1, page.width)) continue;
+      if ((h.t ?? 0) > MAX_WRITING_RULE) continue;
       const box = { x: h.x0, y: h.y - MIN_FIELD_H, w: width, h: MIN_FIELD_H };
-      if (!occupied(box)) found.push({ id: uid(), type: "text", source: "rule", ...box });
+      // Words hard up against its underside make it a separator — the rule
+      // over a footer or a caption — rather than somewhere to write.
+      const under = { x: h.x0, y: h.y + 0.5, w: width, h: SEPARATOR_GAP };
+      if (!occupied(box) && !touched(under)) lines.push(box);
       continue;
     }
 
     // Cut the rule at every vertical rising from it; the pieces are cells.
     const cuts = [h.x0, ...rising.map((v) => v.x).filter((x) => x > h.x0 + TOL && x < h.x1 - TOL), h.x1];
-    const row: { box: Rect; source: FieldCandidate["source"]; full: boolean }[] = [];
+    const row: { box: Rect; source: FieldCandidate["source"]; full: boolean; label?: Contents["label"] }[] = [];
     for (let i = 0; i + 1 < cuts.length; i++) {
       const a = cuts[i];
       const b = cuts[i + 1];
       const w = b - a;
-      if (w < MIN_CELL_W || w >= FRAME_SHARE * pageWidth) continue;
+      if (w < MIN_CELL_W || isFrame(a, b, page.width)) continue;
 
       // The cell's top: the nearest rule above that spans it, or failing that
       // where its walls stop. Without either, this is a rule with verticals
@@ -259,23 +313,91 @@ function cellsFromRules(
       if (wallA && wallB) top = Math.max(top, wallA.y0, wallB.y0);
       const cellH = h.y - top;
 
-      const box = cellH >= MIN_FIELD_H && cellH <= MAX_CELL_H
+      const box = cellH >= MIN_FIELD_H && cellH <= maxCellH
         ? { x: a + 1, y: top + 1, w: w - 2, h: cellH - 2 }
         : w >= MIN_RULE_W && !lid
           ? { x: a + 1, y: h.y - MIN_FIELD_H, w: w - 2, h: MIN_FIELD_H }
           : null;
       if (!box) continue;
-      row.push({ box, source: lid || (wallA && wallB) ? "cell" : "rule", full: occupied(box) });
+      const seen = look(box);
+      const source = lid || (wallA && wallB) ? "cell" : "rule";
+      const l = seen.label;
+
+      // A cell numbered in its corner — "1.", "2." down the first column — is
+      // an answer cell with its number already written in. The blank is the
+      // room beside the number.
+      if (seen.full && l && NUMBERING.test(l.str) && l.box.h <= 0.4 * box.h
+        && l.box.x + l.box.w - box.x <= 0.25 * box.w) {
+        const x = l.box.x + l.box.w + 4;
+        const rest = box.x + box.w - x;
+        if (rest >= MIN_CELL_W) {
+          row.push({ box: { x, y: box.y, w: rest, h: box.h }, source, full: false });
+          continue;
+        }
+      }
+      row.push({ box, source, full: seen.full, label: l });
     }
 
     // A row with more full cells than empty ones is a row of labels — the
     // header, or "Name / Date / Period" — and its one empty cell is the
     // corner nobody writes in, not a blank.
     const full = row.filter((c) => c.full).length;
-    if (row.length > 1 && full * 2 > row.length) continue;
+    if (row.length > 1 && full * 2 > row.length) {
+      // But a row that is *all* labels, each one a single line ending in a
+      // colon, is a form: "Length (cm):  ____" with the line left out. Its
+      // blanks are beside the labels — unless the row below turns out to be
+      // the answer space, and the label was a prompt over it.
+      if (full === row.length) {
+        for (const c of row) {
+          const lb = c.label;
+          if (!lb || !/:\s*$/.test(lb.str) || lb.box.h > 1.8 * lb.lineH) continue;
+          const x = lb.box.x + lb.box.w + 4;
+          const rest = c.box.x + c.box.w - x;
+          if (rest >= MIN_CELL_W) labelled.push({ x, y: c.box.y, w: rest, h: c.box.h });
+        }
+      }
+      continue;
+    }
     for (const c of row) {
       if (!c.full) found.push({ id: uid(), type: "text", source: c.source, ...c.box });
+      else if (row.length === 1 && c.label && /:\s*$/.test(c.label.str) && c.label.box.h <= 1.8 * c.label.lineH) {
+        const x = c.label.box.x + c.label.box.w + 4;
+        const rest = c.box.x + c.box.w - x;
+        if (rest >= MIN_CELL_W) labelled.push({ x, y: c.box.y, w: rest, h: c.box.h });
+      }
     }
+  }
+
+  // A label's blank is beside it only when nothing below is waiting to be
+  // written in: "Identify two things that went well:" over an empty cell is
+  // a prompt, and its answer is the cell.
+  for (const r of labelled) {
+    const below = found.some((f) =>
+      Math.abs(f.y - (r.y + r.h)) <= 4 && Math.min(f.x + f.w, r.x + r.w) - Math.max(f.x, r.x) > 0.5 * r.w);
+    if (!below) found.push({ id: uid(), type: "text", source: "cell", ...r });
+  }
+
+  // Two or three ruled lines under one question are one answer, not two:
+  // join lines of the same span that follow each other closely, as long as
+  // nothing is written in between — the next question's text ends a run.
+  lines.sort((a, b) => a.y - b.y);
+  const used = new Set<Rect>();
+  for (const first of lines) {
+    if (used.has(first)) continue;
+    used.add(first);
+    let box = { ...first };
+    for (const next of lines) {
+      if (used.has(next)) continue;
+      if (Math.abs(next.x - box.x) > 3 || Math.abs(next.w - box.w) > 3) continue;
+      const lastLine = box.y + box.h;
+      const nextLine = next.y + next.h;
+      if (nextLine <= lastLine || nextLine - lastLine > MAX_LINE_GAP) continue;
+      const joined = { x: box.x, y: box.y, w: box.w, h: nextLine - box.y };
+      if (occupied({ x: box.x, y: lastLine, w: box.w, h: nextLine - lastLine })) break;
+      used.add(next);
+      box = joined;
+    }
+    found.push({ id: uid(), type: "text", source: "rule", ...box });
   }
   return found;
 }
@@ -303,8 +425,13 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
   const boxes: FieldCandidate[] = [];
   const images: Rect[] = [];
   const list = await page.getOperatorList();
-  const stack: Matrix[] = [];
+  const stack: { ctm: Matrix; lw: number }[] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  /** The stroke weight in force, in user space — PDF's default is one unit. */
+  let lw = 1;
+  /** That weight on the page, near enough for telling a hairline from a bar. */
+  const weight = () => lw * Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]))
+    * Math.sqrt(Math.abs(transform[0] * transform[3] - transform[1] * transform[2]));
 
   /** Shapes built by the path op, waiting for the paint op that follows. */
   type Shape = { kind: "rect"; r: Rect } | { kind: "line"; x0: number; y0: number; x1: number; y1: number };
@@ -313,7 +440,7 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
   const toPage = (x: number, y: number) => apply(transform, ...apply(ctm, x, y));
   const addRule = (ax: number, ay: number, bx: number, by: number) => {
     if (Math.abs(ay - by) <= TOL && Math.abs(ax - bx) >= MIN_CELL_W) {
-      hs.push({ x0: Math.min(ax, bx), x1: Math.max(ax, bx), y: (ay + by) / 2 });
+      hs.push({ x0: Math.min(ax, bx), x1: Math.max(ax, bx), y: (ay + by) / 2, t: weight() });
     } else if (Math.abs(ax - bx) <= TOL && Math.abs(ay - by) >= MIN_FIELD) {
       vs.push({ x: (ax + bx) / 2, y0: Math.min(ay, by), y1: Math.max(ay, by) });
     }
@@ -323,8 +450,20 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
     const fn = list.fnArray[i];
     const args = list.argsArray[i];
 
-    if (fn === OPS.save) { stack.push(ctm); continue; }
-    if (fn === OPS.restore) { ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0]; continue; }
+    if (fn === OPS.save) { stack.push({ ctm, lw }); continue; }
+    if (fn === OPS.restore) {
+      const top = stack.pop();
+      ctm = top?.ctm ?? [1, 0, 0, 1, 0, 0];
+      lw = top?.lw ?? 1;
+      continue;
+    }
+    if (fn === OPS.setLineWidth) { lw = Number((args as number[])[0]) || 0; continue; }
+    if (fn === OPS.setGState) {
+      for (const [key, value] of (args as [[string, unknown][]])[0] ?? []) {
+        if (key === "LW" && typeof value === "number") lw = value;
+      }
+      continue;
+    }
     if (fn === OPS.transform) { ctm = mul(ctm, args as number[]); continue; }
 
     if (fn === OPS.paintImageXObject || fn === OPS.paintImageMaskXObject || fn === OPS.paintInlineImageXObject) {
@@ -341,11 +480,37 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
       let c = 0;
       let cur: [number, number] | null = null;
       let start: [number, number] | null = null;
+      /** Where the current subpath's segments begin in `pending`. */
+      let from = 0;
+      /**
+       * A subpath that traces an upright rectangle — three or four segments
+       * around its corners — is a rectangle, however it was spelled. Chrome
+       * paints every dash of a dashed border this way.
+       */
+      const settle = () => {
+        const segs = pending.slice(from) as Extract<Shape, { kind: "line" }>[];
+        if ((segs.length === 3 || segs.length === 4) && segs.every((g) => g.kind === "line")) {
+          const pts = [[segs[0].x0, segs[0].y0], ...segs.map((g) => [g.x1, g.y1])];
+          const xs = [...new Set(pts.map((q) => Math.round(q[0] * 100)))];
+          const ys = [...new Set(pts.map((q) => Math.round(q[1] * 100)))];
+          const upright = segs.every((g) => g.x0 === g.x1 || g.y0 === g.y1);
+          if (upright && xs.length === 2 && ys.length === 2) {
+            const x = Math.min(...pts.map((q) => q[0]));
+            const y = Math.min(...pts.map((q) => q[1]));
+            pending.splice(from, segs.length, {
+              kind: "rect", r: { x, y, w: Math.max(...pts.map((q) => q[0])) - x, h: Math.max(...pts.map((q) => q[1])) - y },
+            });
+          }
+        }
+        from = pending.length;
+      };
       for (const op of pathOps) {
         if (op === OPS.rectangle) {
+          settle();
           pending.push({ kind: "rect", r: { x: coords[c], y: coords[c + 1], w: coords[c + 2], h: coords[c + 3] } });
           c += 4;
         } else if (op === OPS.moveTo) {
+          settle();
           cur = start = [coords[c], coords[c + 1]];
           c += 2;
         } else if (op === OPS.lineTo) {
@@ -364,6 +529,7 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
           c += 4;
         }
       }
+      settle();
       continue;
     }
 
@@ -391,7 +557,7 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
         boxes.push({ id: uid(), type: "checkbox", source: "box", x, y, w, h });
       } else if (h <= MAX_RULE_H) {
         // A hairline drawn as a filled sliver.
-        hs.push({ x0: x, x1: x + w, y: y + h / 2 });
+        hs.push({ x0: x, x1: x + w, y: y + h / 2, t: h });
       } else if (w <= MAX_RULE_H) {
         vs.push({ x: x + w / 2, y0: y, y1: y + h });
       } else if (stroked) {
@@ -403,7 +569,42 @@ async function fromDrawing(page: PDFPageProxy, transform: Matrix): Promise<Drawi
     }
     pending = [];
   }
-  return { hs, vs, boxes, images };
+  return { ...joinDashes(hs, vs), boxes, images };
+}
+
+/**
+ * A dashed or dotted line, rebuilt from its pieces.
+ *
+ * Some generators — Chrome's print to PDF among them — paint a dashed border
+ * as a row of tiny filled rectangles rather than one stroke with a dash
+ * pattern. Each piece is far too short to be a line, but a row of them on one
+ * level, close together, is exactly as much a line as a solid one.
+ */
+function joinDashes(hs: HRule[], vs: VRule[]): { hs: HRule[]; vs: VRule[] } {
+  type Span = { a0: number; a1: number; c: number; t?: number };
+  /** Pieces shorter than `piece` are joined into runs; anything longer is kept as it is. */
+  const join = (spans: Span[], piece: number): Span[] => {
+    const out = spans.filter((s) => s.a1 - s.a0 >= piece);
+    const short = spans.filter((s) => s.a1 - s.a0 < piece).sort((p, q) => (p.c - q.c) || (p.a0 - q.a0));
+    let run: Span[] = [];
+    const flush = () => {
+      if (run.length >= 3) out.push({ a0: run[0].a0, a1: Math.max(...run.map((r) => r.a1)), c: run[0].c, t: run[0].t });
+      run = [];
+    };
+    for (const s of short) {
+      const last = run[run.length - 1];
+      if (last && Math.abs(s.c - last.c) <= TOL / 2 && s.a0 - last.a1 <= MAX_DASH_GAP) run.push(s);
+      else { flush(); run = [s]; }
+    }
+    flush();
+    return out;
+  };
+  return {
+    hs: join(hs.map((h) => ({ a0: h.x0, a1: h.x1, c: h.y, t: h.t })), MIN_CELL_W)
+      .map((s) => ({ x0: s.a0, x1: s.a1, y: s.c, t: s.t })),
+    vs: join(vs.map((v) => ({ a0: v.y0, a1: v.y1, c: v.x })), MIN_FIELD)
+      .map((s) => ({ x: s.c, y0: s.a0, y1: s.a1 })),
+  };
 }
 
 /* ------------------------------------------------------------- pixels */
@@ -509,7 +710,7 @@ async function fromPixels(page: PDFPageProxy, vp: { width: number; height: numbe
     return n > 0.01 * (x1 - x0) * (y1 - y0);
   };
 
-  return cellsFromRules(hs, vs, vp.width, inked);
+  return cellsFromRules(hs, vs, vp, (r) => ({ full: inked(r) }));
 }
 
 /* --------------------------------------------------------------- main */
@@ -530,7 +731,7 @@ export async function detectFieldsOnPage(
   const transform = vp.transform as unknown as number[];
 
   const [text, drawn] = await Promise.all([
-    fromText(page, transform).catch(() => ({ found: [], text: [] }) as TextPass),
+    fromText(page, transform).catch(() => ({ found: [], text: [], words: [] }) as TextPass),
     fromDrawing(page, transform).catch(() => ({ hs: [], vs: [], boxes: [], images: [] }) as DrawingPass),
   ]);
 
@@ -550,7 +751,25 @@ export async function detectFieldsOnPage(
     return pictures.some((i) => overlap(r, i) > 0.3);
   };
 
-  const ruled = cellsFromRules(drawn.hs, drawn.vs, vp.width, occupied);
+  // What a cell holds, and — when it holds only words, all inside it — where
+  // they sit and what they say.
+  const look = (r: Rect) => {
+    if (!occupied(r)) return { full: false };
+    if (pictures.some((i) => overlap(i, r) > 0 || overlap(r, i) > 0)) return { full: true };
+    const inside = text.words.filter((t) => overlap(t.r, r) > 0);
+    if (!inside.length || inside.some((t) => overlap(t.r, r) < 0.6)) return { full: true };
+    const x0 = Math.min(...inside.map((t) => t.r.x));
+    const y0 = Math.min(...inside.map((t) => t.r.y));
+    const x1 = Math.max(...inside.map((t) => t.r.x + t.r.w));
+    const y1 = Math.max(...inside.map((t) => t.r.y + t.r.h));
+    // Read order, so the label's last word is the one that ends it.
+    const str = [...inside].sort((a, b) => (a.r.y - b.r.y) || (a.r.x - b.r.x)).map((t) => t.str).join(" ").trim();
+    const lineH = Math.max(...inside.map((t) => t.r.h));
+    return { full: true, label: { box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, str, lineH } };
+  };
+
+  const touched = (r: Rect) => text.text.some((t) => overlap(r, t) > 0);
+  const ruled = cellsFromRules(drawn.hs, drawn.vs, vp, look, touched);
 
   // Nothing in the document itself: this is a photograph of a worksheet, so
   // look at the pixels instead.
