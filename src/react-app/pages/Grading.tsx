@@ -162,6 +162,8 @@ interface GradeRow {
   graded: boolean;
   /** This student's own due date, when they have an extension. */
   dueOverride?: string | null;
+  /** Let off this assignment: they joined late, or the teacher excused them. */
+  excused?: boolean;
 }
 
 const LETTERS = ["A", "B", "C", "D", "F"];
@@ -207,6 +209,31 @@ function ExtensionControl({ classDue, override, onChange, busy }: {
           {override && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onChange(null)}>Use the class date</Button>}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Excusing one student from this assignment: it leaves their lists and isn't
+ * counted as missing. Work already handed in can't be excused.
+ */
+function ExcuseControl({ excused, handedIn, onChange, busy }: {
+  excused: boolean; handedIn: boolean; onChange: (excused: boolean) => void; busy: boolean;
+}) {
+  if (handedIn && !excused) return null;
+  return (
+    <div className="mt-4 border-t-2 border-pine/10 pt-4" data-testid="excuse">
+      <div className="label-caps text-pine/70">Excused</div>
+      <p className="mt-1 text-[16px] text-pine">
+        {excused
+          ? "This student is excused. It doesn't show up for them or count as missing."
+          : "Let this student off this assignment."}
+      </p>
+      <div className="mt-2">
+        <Button size="sm" variant={excused ? "secondary" : "ghost"} disabled={busy} onClick={() => onChange(!excused)}>
+          {excused ? "Give it to them after all" : "Excuse this student"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -463,6 +490,15 @@ export default function Grading() {
     onSuccess: (_r, dueAt) => {
       qc.invalidateQueries({ queryKey: ["assignment", assignmentId] });
       toast.success(dueAt ? "Extension saved" : "Back to the class due date");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const excuse = useMutation({
+    mutationFn: (excused: boolean) => api.post(`/api/assignments/${assignmentId}/excuse`, { studentId, excused }),
+    onSuccess: (_r, excused) => {
+      qc.invalidateQueries({ queryKey: ["assignment", assignmentId] });
+      qc.invalidateQueries({ queryKey: ["gradebook"] });
+      toast.success(excused ? "Excused" : "Assigned to them again");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -944,6 +980,8 @@ export default function Grading() {
           onReopen={() => setReopenModalOpen(true)}
           onExtend={(d) => extend.mutate(d)}
           extending={extend.isPending}
+          onExcuse={(x) => excuse.mutate(x)}
+          excusing={excuse.isPending}
           keyScore={keyScore}
           saving={grade.isPending}
           mobileOpen={gradeSheetOpen}
@@ -1104,6 +1142,7 @@ function HistoryDrawer({
 
 function StatusPill({ row }: { row?: GradeRow }) {
   if (!row) return null;
+  if (row.excused) return <Chip tone="quiet">excused</Chip>;
   const tone: Record<string, "quiet" | "warn" | "default" | "mint"> = {
     not_started: "quiet",
     in_progress: "warn",
@@ -1126,7 +1165,7 @@ function StatusPill({ row }: { row?: GradeRow }) {
 }
 
 function GradePanel({
-  assignment, row, onSave, onReturn, onReopen, onExtend, extending, saving, mobileOpen, onMobileClose, keyScore,
+  assignment, row, onSave, onReturn, onReopen, onExtend, extending, onExcuse, excusing, saving, mobileOpen, onMobileClose, keyScore,
 }: {
   assignment: any;
   row?: GradeRow;
@@ -1137,6 +1176,8 @@ function GradePanel({
   onReopen: () => void;
   onExtend: (dueAt: string | null) => void;
   extending: boolean;
+  onExcuse: (excused: boolean) => void;
+  excusing: boolean;
   saving: boolean;
   mobileOpen: boolean;
   onMobileClose: () => void;
@@ -1314,6 +1355,7 @@ function GradePanel({
       )}
 
       <ExtensionControl classDue={assignment.dueAt ?? null} override={row.dueOverride} onChange={onExtend} busy={extending} />
+      <ExcuseControl excused={!!row.excused} handedIn={!!row.submittedAt || row.graded} onChange={onExcuse} busy={excusing} />
     </>
   );
 

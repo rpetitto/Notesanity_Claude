@@ -836,12 +836,12 @@ app.get("/api/notebooks/:id/assignments", handler(async (c) => {
               ${isTeacher ? `,
               (SELECT SUM(CASE WHEN submitted_at IS NOT NULL THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_submitted,
               (SELECT SUM(CASE WHEN status = 'returned' THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_returned,
-              (SELECT COUNT(*) FROM submissions WHERE assignment_id = a.id) AS s_total` : ""}
+              (SELECT COUNT(*) FROM submissions WHERE assignment_id = a.id AND excused = 0) AS s_total` : ""}
          FROM assignments a
-        WHERE a.notebook_id = ? ${isTeacher ? "" : "AND a.status = 'active'"}
+        WHERE a.notebook_id = ? ${isTeacher ? "" : "AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM submissions sx WHERE sx.assignment_id = a.id AND sx.student_id = ? AND sx.excused = 1)"}
         ORDER BY COALESCE(a.due_at, a.created_at) DESC`,
     )
-    .bind(...(isTeacher ? [nb.id] : [user.id, nb.id]))
+    .bind(...(isTeacher ? [nb.id] : [user.id, nb.id, user.id]))
     .all<any>();
 
   const assignments = [];

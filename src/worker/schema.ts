@@ -1320,3 +1320,16 @@ migrate("042_sso_links", async () => {
   if (!has("clever_district_id")) await db.prepare(`ALTER TABLE orgs ADD COLUMN clever_district_id TEXT NOT NULL DEFAULT ''`).run();
   if (!has("classlink_tenant_id")) await db.prepare(`ALTER TABLE orgs ADD COLUMN classlink_tenant_id TEXT NOT NULL DEFAULT ''`).run();
 });
+
+/**
+ * Excused work. A student who joins after work was set can be held to some of
+ * it and let off the rest; `excused = 1` on their submission row is "let off":
+ * the assignment drops out of their lists and their family's, and the
+ * gradebook shows it as excused rather than missing. Schema only.
+ */
+migrate("043_excused", async () => {
+  const cols = await db.prepare(`PRAGMA table_info(submissions)`).all<{ name: string }>();
+  if (!(cols.results ?? []).some((c) => c.name === "excused")) {
+    await db.prepare(`ALTER TABLE submissions ADD COLUMN excused INTEGER NOT NULL DEFAULT 0`).run();
+  }
+});

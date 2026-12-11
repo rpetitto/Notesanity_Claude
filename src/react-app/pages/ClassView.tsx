@@ -117,6 +117,7 @@ interface BackfillAssignment {
   id: string;
   title: string;
   due_at: string | null;
+  release_at: string | null;
   grading: "none" | "complete" | "points" | "letter";
   points_max: number;
 }
@@ -145,75 +146,211 @@ function useEscapeClose(onClose: () => void) {
   }, [onClose]);
 }
 
+/** A week from now at 11:59 pm, local — the default fresh due date for past-due work. */
+function weekFromNowLocal(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 7);
+  d.setHours(23, 59, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const parseWhen = (iso?: string | null) => (iso ? new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z") : null);
+
+/**
+ * The prompt a teacher gets once students arrive after work was already set:
+ * which of the class's assignments the newcomers get, and what happens to
+ * due dates that have already gone by. Everything is ticked to start with;
+ * anything left unticked is excused for them.
+ */
 function BackfillModal({
   classId,
-  student,
+  students,
   assignments,
   onClose,
 }: {
   classId: string;
-  student: BackfillStudent;
+  students: BackfillStudent[];
   assignments: BackfillAssignment[];
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const [checked, setChecked] = useState<Set<string>>(new Set(assignments.map((a) => a.id)));
+  const [who, setWho] = useState<Set<string>>(() => new Set(students.map((s) => s.id)));
+  const [checked, setChecked] = useState<Set<string>>(() => new Set(assignments.map((a) => a.id)));
+  const [moveDates, setMoveDates] = useState(true);
+  const [newDue, setNewDue] = useState(weekFromNowLocal);
   useEscapeClose(onClose);
+
+  const newDueTime = newDue ? new Date(newDue).getTime() : NaN;
+  // Ticked work whose class date comes before the new one: the work a fresh date would move.
+  const early = assignments.filter((a) => {
+    if (!checked.has(a.id)) return false;
+    const due = parseWhen(a.due_at);
+    return !!due && !Number.isNaN(newDueTime) && due.getTime() < newDueTime;
+  });
+  const pastDue = assignments.filter((a) => checked.has(a.id) && isOverdue(a.due_at));
+  const excusedCount = assignments.length - checked.size;
 
   const mutation = useMutation({
     mutationFn: () =>
-      api.post("/api/classes/" + classId + "/backfill", {
-        studentId: student.id,
+      api.post<{ assigned: number; excused: number; students: number }>("/api/classes/" + classId + "/backfill", {
+        studentIds: Array.from(who),
         assignmentIds: Array.from(checked),
+        dueAt: moveDates && early.length && newDue ? new Date(newDue).toISOString() : null,
       }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["backfill", classId] });
-      toast.success(`Updated assignments for ${student.name}`);
+    onSuccess: async (res) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["backfill", classId] }),
+        qc.invalidateQueries({ queryKey: ["gradebook", classId] }),
+        qc.invalidateQueries({ queryKey: ["assignments", classId] }),
+      ]);
+      const people = `${res.students} student${res.students === 1 ? "" : "s"}`;
+      toast.success(
+        res.assigned
+          ? `Assigned ${res.assigned} piece${res.assigned === 1 ? "" : "s"} of work to ${people}`
+          : `Excused ${people} from the class's earlier work`,
+      );
       onClose();
     },
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const toggle = (id: string) => {
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const flip = (set: Set<string>, id: string) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
   };
+  const allTicked = checked.size === assignments.length;
 
   return (
-    <Modal onClose={onClose} title="Backfill assignments">
-      <p className="mb-4 text-[16px] text-pine/70">
-        Choose which assignments <span className="font-display text-pine">{student.name}</span> should be held to.
-      </p>
-
-      {assignments.length === 0 && <p className="py-4 text-[16px] text-pine/70">No active assignments in this class.</p>}
-      {assignments.length > 0 && (
-        <ul className="space-y-2">
-          {assignments.map((a) => (
-            <li key={a.id}>
-              <label className="flex items-center gap-3 rounded-[12px] border-[3px] border-pine px-3 py-2.5 text-[16px] hover:bg-oat">
-                <input
-                  type="checkbox"
-                  checked={checked.has(a.id)}
-                  onChange={() => toggle(a.id)}
-                  className="h-4 w-4 accent-mint"
-                />
-                <span className="flex-1">
-                  <span className="block font-display text-pine">{a.title}</span>
-                  <span className="block text-[16px] text-pine/70">{formatDue(a.due_at)}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+    <Modal onClose={onClose} title="Give new students the work so far?" className="sm:max-w-xl">
+      {students.length === 1 ? (
+        <p className="mb-4 text-[16px] text-pine/70">
+          <span className="font-display text-pine">{students[0].name}</span> joined after you'd already set work in
+          this class. Choose what they should do.
+        </p>
+      ) : (
+        <>
+          <p className="mb-2 text-[16px] text-pine/70">
+            These students joined after you'd already set work in this class. Choose what they should do.
+          </p>
+          <ul className="mb-4 flex flex-wrap gap-2" data-testid="backfill-students">
+            {students.map((s) => (
+              <li key={s.id}>
+                <label
+                  className={cn(
+                    "flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border-[3px] px-3 text-[16px]",
+                    who.has(s.id) ? "border-pine bg-mint/40 text-pine" : "border-pine/30 text-pine/60",
+                  )}
+                >
+                  <input type="checkbox" checked={who.has(s.id)} onChange={() => setWho((w) => flip(w, s.id))} className="h-4 w-4 accent-pine" />
+                  {s.name}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
-      <Button type="button" variant="primary" disabled={mutation.isPending} onClick={() => mutation.mutate()} className="mt-5 w-full">
-        {mutation.isPending ? "Saving…" : "Confirm"}
-      </Button>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="label-caps text-pine/70">Assignments</span>
+        {assignments.length > 1 && (
+          <button
+            type="button"
+            className="min-h-[44px] text-[16px] text-pine underline decoration-2 underline-offset-4"
+            onClick={() => setChecked(allTicked ? new Set() : new Set(assignments.map((a) => a.id)))}
+          >
+            {allTicked ? "Untick all" : "Tick all"}
+          </button>
+        )}
+      </div>
+      {assignments.length === 0 && <p className="py-4 text-[16px] text-pine/70">No active assignments in this class.</p>}
+      {assignments.length > 0 && (
+        <ul className="space-y-2" data-testid="backfill-assignments">
+          {assignments.map((a) => {
+            const opens = parseWhen(a.release_at);
+            const scheduled = !!opens && opens.getTime() > Date.now();
+            return (
+              <li key={a.id}>
+                <label className="flex cursor-pointer items-center gap-3 rounded-[12px] border-[3px] border-pine px-3 py-2.5 text-[16px] hover:bg-oat">
+                  <input
+                    type="checkbox"
+                    checked={checked.has(a.id)}
+                    onChange={() => setChecked((c) => flip(c, a.id))}
+                    className="h-5 w-5 shrink-0 accent-pine"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-display text-pine">{a.title}</span>
+                    <span className="block text-[16px] text-pine/70">
+                      {dueLabel(a.due_at)}
+                      {scheduled && ` · opens ${formatDue(a.release_at)}`}
+                    </span>
+                  </span>
+                  {isOverdue(a.due_at) && <Chip tone="warn">Past due</Chip>}
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {excusedCount > 0 && (
+        <p className="mt-2 text-[16px] text-pine/70">
+          {excusedCount === assignments.length ? "All of it" : `${excusedCount} unticked`} will be excused for them: it
+          won't show up on their list or count as missing.
+        </p>
+      )}
+
+      {early.length > 0 && (
+        <fieldset className="mt-5 rounded-[12px] border-[3px] border-pine/20 p-3" data-testid="backfill-dates">
+          <legend className="label-caps px-1 text-pine/70">Due dates</legend>
+          <label className="flex min-h-[44px] cursor-pointer items-start gap-3 text-[16px] text-pine">
+            <input type="radio" name="backfill-due" checked={moveDates} onChange={() => setMoveDates(true)} className="mt-1 h-4 w-4 accent-pine" />
+            <span className="flex-1">
+              Give them until a new date for anything due before it
+              <input
+                type="datetime-local"
+                aria-label="New due date for late joiners"
+                value={newDue}
+                onChange={(e) => { setNewDue(e.target.value); setMoveDates(true); }}
+                className="mt-2 block h-11 w-full rounded-[12px] border-[3px] border-pine px-2 text-[16px] outline-none focus:ring-[3px] focus:ring-mint"
+              />
+              {moveDates && (
+                <span className="mt-1 block text-pine/60">
+                  Moves {early.length} due date{early.length === 1 ? "" : "s"}, for these students only.
+                </span>
+              )}
+            </span>
+          </label>
+          <label className="mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 text-[16px] text-pine">
+            <input type="radio" name="backfill-due" checked={!moveDates} onChange={() => setMoveDates(false)} className="mt-1 h-4 w-4 accent-pine" />
+            <span className="flex-1">
+              Keep the class's due dates
+              {pastDue.length > 0 && (
+                <span className="block text-pine/60">
+                  {pastDue.length} {pastDue.length === 1 ? "is" : "are"} already past due and will show as missing.
+                </span>
+              )}
+            </span>
+          </label>
+        </fieldset>
+      )}
+
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="ghost" onClick={onClose}>Not now</Button>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={mutation.isPending || who.size === 0 || (moveDates && early.length > 0 && !newDue)}
+          onClick={() => mutation.mutate()}
+        >
+          {mutation.isPending
+            ? "Saving…"
+            : checked.size === 0
+              ? "Excuse them from all of it"
+              : `Assign ${checked.size} to ${who.size === 1 ? "them" : `${who.size} students`}`}
+        </Button>
+      </div>
     </Modal>
   );
 }
@@ -233,6 +370,8 @@ function InviteModal({ classId, onClose }: { classId: string; onClose: () => voi
     },
     onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: ["class", classId] });
+      // Anyone added after work was set brings up the backfill prompt.
+      if (res.added > 0) qc.invalidateQueries({ queryKey: ["backfill", classId] });
       // Say "on the way", not "sent": invites are queued and go out over the
       // next few minutes, because the platform caps sends per minute.
       if (res.added > 0) {
@@ -970,7 +1109,7 @@ export default function ClassView() {
   const [myNotebookOpen, setMyNotebookOpen] = useState(false);
   const [driveBusy, setDriveBusy] = useState("");
   const [coverVersion, setCoverVersion] = useState(0);
-  const [reviewingStudent, setReviewingStudent] = useState<BackfillStudent | null>(null);
+  const [backfillOpen, setBackfillOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const removeTeacherMutation = useMutation({
@@ -1087,6 +1226,22 @@ export default function ClassView() {
     queryFn: () => api.get<BackfillResponse>(`/api/classes/${id}/backfill`),
     enabled: !!id && isTeacher,
   });
+
+  /**
+   * Students arriving after work was set — by join code, invite or a Classroom
+   * sync — bring the backfill prompt up by themselves, once per newcomer per
+   * visit; the banner stays until the teacher has answered it.
+   */
+  useEffect(() => {
+    const pending = backfillQ.data?.students ?? [];
+    if (!pending.length || !(backfillQ.data?.assignments ?? []).length) return;
+    const key = `ns.backfillSeen.${id}`;
+    let seen: string[] = [];
+    try { seen = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch { /* fresh */ }
+    if (pending.every((s) => seen.includes(s.id))) return;
+    try { sessionStorage.setItem(key, JSON.stringify([...new Set([...seen, ...pending.map((s) => s.id)])])); } catch { /* private mode */ }
+    setBackfillOpen(true);
+  }, [backfillQ.data, id]);
 
   const rotateCodeMutation = useMutation({
     mutationFn: () => api.post<{ joinCode: string }>(`/api/classes/${id}/rotate-code`),
@@ -1257,7 +1412,7 @@ export default function ClassView() {
 
   const cls = classQ.data.class;
   const joinCode = cls.joinCode ?? cls.join_code;
-  const pendingStudents = backfillQ.data?.students ?? [];
+  const pendingStudents = backfillQ.data?.assignments?.length ? backfillQ.data.students : [];
 
   return (
     <Shell>
@@ -1266,13 +1421,13 @@ export default function ClassView() {
           <div className="text-[16px] text-[#5c4611]">
             <span className="font-display">
               {pendingStudents.length === 1
-                ? `${pendingStudents[0].name} joined recently`
-                : `${pendingStudents.length} students joined recently`}
+                ? `${pendingStudents[0].name} joined after you'd set work.`
+                : `${pendingStudents.length} students joined after you'd set work.`}
             </span>{" "}
-            — choose which assignments to backfill.
+            Choose which earlier assignments they get.
           </div>
-          <Button type="button" variant="secondary" size="sm" onClick={() => setReviewingStudent(pendingStudents[0])} className="shrink-0">
-            Review
+          <Button type="button" variant="secondary" size="sm" onClick={() => setBackfillOpen(true)} className="shrink-0">
+            Choose work
           </Button>
         </div>
       )}
@@ -1704,12 +1859,12 @@ export default function ClassView() {
           onClose={() => setCustomizeOpen(false)}
         />
       )}
-      {reviewingStudent && (
+      {backfillOpen && pendingStudents.length > 0 && (
         <BackfillModal
           classId={id}
-          student={reviewingStudent}
+          students={pendingStudents}
           assignments={backfillQ.data?.assignments ?? []}
-          onClose={() => setReviewingStudent(null)}
+          onClose={() => setBackfillOpen(false)}
         />
       )}
 
@@ -1813,7 +1968,7 @@ export default function ClassView() {
           that tab and for a clear screen rather than ringing a modal. */}
       {tab === "notebooks" &&
         !inviteOpen && !coTeacherOpen && !newNotebookOpen && !myNotebookOpen &&
-        !customizeOpen && !reviewingStudent && <Tour place="class" />}
+        !customizeOpen && !backfillOpen && <Tour place="class" />}
     </Shell>
   );
 }

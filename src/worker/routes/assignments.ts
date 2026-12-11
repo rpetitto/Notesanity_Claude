@@ -103,13 +103,13 @@ app.get("/api/classes/:id/assignments", handler(async (c) => {
               ${isTeacher ? `(SELECT SUM(CASE WHEN submitted_at IS NOT NULL THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_submitted,
               (SELECT SUM(CASE WHEN status = 'returned' THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_returned,
               (SELECT SUM(CASE WHEN graded_at IS NOT NULL THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_graded,
-              (SELECT COUNT(*) FROM submissions WHERE assignment_id = a.id) AS s_total` : `ms.status AS my_status, ms.grade_points AS my_points, ms.grade_letter AS my_letter,
+              (SELECT COUNT(*) FROM submissions WHERE assignment_id = a.id AND excused = 0) AS s_total` : `ms.status AS my_status, ms.grade_points AS my_points, ms.grade_letter AS my_letter,
               ms.grade_complete AS my_complete, ms.feedback AS my_feedback, ms.returned_at AS my_returned_at,
               ms.due_override AS my_due`}
          FROM assignments a
          JOIN notebooks n ON n.id = a.notebook_id
          ${isTeacher ? "" : "LEFT JOIN submissions ms ON ms.assignment_id = a.id AND ms.student_id = ?"}
-        WHERE a.class_id = ? ${isTeacher ? "" : "AND a.status = 'active' AND n.status = 'published' AND (a.release_at IS NULL OR a.release_at <= datetime('now'))"}
+        WHERE a.class_id = ? ${isTeacher ? "" : "AND a.status = 'active' AND n.status = 'published' AND (a.release_at IS NULL OR a.release_at <= datetime('now')) AND COALESCE(ms.excused, 0) = 0"}
         ORDER BY COALESCE(a.due_at, a.created_at) DESC`,
     )
     .bind(...(isTeacher ? [classId] : [user.id, classId]))
@@ -506,6 +506,7 @@ app.get("/api/assignments/:id", handler(async (c) => {
       feedback: sub?.feedback ?? "",
       graded: !!sub?.graded_at,
       dueOverride: sub?.due_override ?? null,
+      excused: !!sub?.excused,
     });
   }
   // The course id lives on the class, but the post and the grade passback both
@@ -690,6 +691,40 @@ app.post("/api/assignments/:id/extension", handler(async (c) => {
     .bind(uid(), a.id, studentId, due, now(), now())
     .run();
   return c.json({ ok: true, dueAt: due });
+}));
+
+/**
+ * Excuse one student from an assignment, or take the excuse back. Excused work
+ * leaves their lists and isn't counted as missing. Teachers only; work already
+ * handed in or graded can't be excused.
+ */
+app.post("/api/assignments/:id/excuse", handler(async (c) => {
+  const { a, isTeacher } = await loadAssignment(c, param(c, "id"));
+  if (!isTeacher) throw new HttpError(403, "Teacher access required");
+  const b = await c.req.json<{ studentId?: string; excused?: boolean }>();
+  const studentId = String(b.studentId ?? "");
+  const enrolled = await db
+    .prepare(`SELECT 1 AS yes FROM enrollments WHERE class_id = ? AND user_id = ? AND role = 'student' AND status = 'active'`)
+    .bind(a.class_id, studentId)
+    .first();
+  if (!enrolled) throw new HttpError(404, "That student isn't in this class");
+  const excused = b.excused ? 1 : 0;
+  if (excused) {
+    const sub = await db
+      .prepare(`SELECT submitted_at, graded_at FROM submissions WHERE assignment_id = ? AND student_id = ?`)
+      .bind(a.id, studentId)
+      .first<{ submitted_at: string | null; graded_at: string | null }>();
+    if (sub?.submitted_at || sub?.graded_at) throw new HttpError(409, "They've already handed this in, so it can't be excused");
+  }
+  await db
+    .prepare(
+      `INSERT INTO submissions (id, assignment_id, student_id, status, excused, created_at, updated_at)
+       VALUES (?, ?, ?, 'not_started', ?, ?, ?)
+       ON CONFLICT(assignment_id, student_id) DO UPDATE SET excused = excluded.excused, updated_at = excluded.updated_at`,
+    )
+    .bind(uid(), a.id, studentId, excused, now(), now())
+    .run();
+  return c.json({ ok: true, excused: !!excused });
 }));
 
 // ---------------------------------------------------------------------------
@@ -1101,7 +1136,7 @@ app.get("/api/classes/:id/gradebook", handler(async (c) => {
     .all<any>();
   const subs = await db
     .prepare(
-      `SELECT s.assignment_id, s.student_id, s.status, s.grade_points, s.grade_letter, s.grade_complete, s.due_override
+      `SELECT s.assignment_id, s.student_id, s.status, s.grade_points, s.grade_letter, s.grade_complete, s.due_override, s.excused
          FROM submissions s JOIN assignments a ON a.id = s.assignment_id WHERE a.class_id = ?`,
     )
     .bind(classId)
@@ -1132,6 +1167,7 @@ app.get("/api/classes/:id/my-grades", handler(async (c) => {
          LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = ?
         WHERE a.class_id = ? AND a.status = 'active'
           AND (a.release_at IS NULL OR a.release_at <= datetime('now'))
+          AND COALESCE(s.excused, 0) = 0
         ORDER BY COALESCE(a.due_at, a.created_at)`,
     )
     .bind(user.id, classId)
@@ -1199,7 +1235,7 @@ app.get("/api/classes/:id/gradebook.csv", handler(async (c) => {
     .all<any>();
   const subs = await db
     .prepare(
-      `SELECT s.assignment_id, s.student_id, s.grade_points, s.grade_letter, s.grade_complete
+      `SELECT s.assignment_id, s.student_id, s.grade_points, s.grade_letter, s.grade_complete, s.excused
          FROM submissions s JOIN assignments a ON a.id = s.assignment_id WHERE a.class_id = ?`,
     )
     .bind(classId)
@@ -1232,7 +1268,8 @@ app.get("/api/classes/:id/gradebook.csv", handler(async (c) => {
     for (const a of assignments.results ?? []) {
       const s = map.get(key(a.id, st.id));
       let cell = "";
-      if (s) {
+      if (s?.excused) cell = "Excused";
+      else if (s) {
         if (a.grading === "points") cell = s.grade_points ?? "";
         else if (a.grading === "letter") cell = s.grade_letter ?? "";
         else if (a.grading === "complete") cell = s.grade_complete === null ? "" : s.grade_complete ? "Complete" : "Incomplete";
@@ -1262,7 +1299,7 @@ app.get("/api/my/teaching", handler(async (c) => {
               (SELECT SUM(CASE WHEN submitted_at IS NOT NULL THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_submitted,
               (SELECT SUM(CASE WHEN status = 'returned' THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_returned,
               (SELECT SUM(CASE WHEN graded_at IS NOT NULL THEN 1 ELSE 0 END) FROM submissions WHERE assignment_id = a.id) AS s_graded,
-              (SELECT COUNT(*) FROM submissions WHERE assignment_id = a.id) AS s_total
+              (SELECT COUNT(*) FROM submissions WHERE assignment_id = a.id AND excused = 0) AS s_total
          FROM assignments a
          JOIN classes c ON c.id = a.class_id
          JOIN notebooks n ON n.id = a.notebook_id
@@ -1310,6 +1347,7 @@ app.get("/api/my/assignments", handler(async (c) => {
          LEFT JOIN submissions ms ON ms.assignment_id = a.id AND ms.student_id = e.user_id
         WHERE a.status = 'active' AND n.status = 'published'
           AND (a.release_at IS NULL OR a.release_at <= datetime('now')) AND c.archived = 0
+          AND COALESCE(ms.excused, 0) = 0
         ORDER BY COALESCE(a.due_at, a.created_at)`,
     )
     .bind(user.id)

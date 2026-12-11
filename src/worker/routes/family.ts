@@ -148,7 +148,7 @@ app.get("/api/family/children/:studentId/overview", handler(async (c) => {
                            AND (a.release_at IS NULL OR a.release_at <= datetime('now'))
          JOIN notebooks n ON n.id = a.notebook_id AND n.status = 'published'
          LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = e.user_id
-        WHERE e.user_id = ? AND e.role = 'student' AND e.status = 'active'
+        WHERE e.user_id = ? AND e.role = 'student' AND e.status = 'active' AND COALESCE(s.excused, 0) = 0
         ORDER BY COALESCE(a.due_at, a.created_at) DESC`,
     ).bind(studentId),
     db.prepare(

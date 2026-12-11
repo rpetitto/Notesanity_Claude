@@ -213,7 +213,15 @@ app.post("/api/classes/import-classroom", handler(async (c) => {
       if (room !== null) room--;
     }
   }
-  return c.json({ class: cls, added, skipped });
+  // Students new to a class that already has work wait on the backfill prompt;
+  // the client takes the teacher straight to it.
+  const pending = added
+    ? await db
+        .prepare(`SELECT COUNT(*) AS n FROM enrollments WHERE class_id = ? AND role = 'student' AND status = 'active' AND backfill_pending = 1`)
+        .bind(cls.id)
+        .first<{ n: number }>()
+    : null;
+  return c.json({ class: cls, added, skipped, backfillPending: pending?.n ?? 0 });
 }));
 
 app.get("/api/classes/:id", handler(async (c) => {
@@ -696,58 +704,115 @@ app.delete("/api/classes/:id/students/:userId", handler(async (c) => {
 
 /**
  * Late-enrollment backfill. Lists students who joined after assignments already
- * existed, plus the assignments a teacher can choose to hold them to.
+ * existed, plus the class's active assignments a teacher can hold them to.
  */
 app.get("/api/classes/:id/backfill", handler(async (c) => {
   const classId = param(c, "id");
   await requireClassTeacher(c, classId);
-  const students = await db
-    .prepare(
+  const [students, assignments] = await db.batch([
+    db.prepare(
       `SELECT u.id, u.name, u.email, u.picture, e.created_at AS joined_at
          FROM enrollments e JOIN users u ON u.id = e.user_id
-        WHERE e.class_id = ? AND e.status = 'active' AND e.backfill_pending = 1`,
-    )
-    .bind(classId)
-    .all();
-  const assignments = await db
-    .prepare(
-      `SELECT id, title, due_at, grading, points_max FROM assignments
-        WHERE class_id = ? AND status = 'active' ORDER BY created_at DESC`,
-    )
-    .bind(classId)
-    .all();
+        WHERE e.class_id = ? AND e.role = 'student' AND e.status = 'active' AND e.backfill_pending = 1
+        ORDER BY u.name`,
+    ).bind(classId),
+    db.prepare(
+      `SELECT a.id, a.title, a.due_at, a.release_at, a.grading, a.points_max
+         FROM assignments a JOIN notebooks n ON n.id = a.notebook_id
+        WHERE a.class_id = ? AND a.status = 'active' AND n.status = 'published'
+        ORDER BY COALESCE(a.due_at, a.created_at) DESC`,
+    ).bind(classId),
+  ]);
   return c.json({ students: students.results ?? [], assignments: assignments.results ?? [] });
 }));
 
+/**
+ * Settle the backfill for one or more late joiners at once.
+ *
+ * Ticked assignments are theirs: a submission row, and — when the teacher gives
+ * one — a new due date for any whose class date falls before it, so a student
+ * who arrived in week six isn't "missing" from day one. Unticked assignments
+ * are excused for them: out of their lists and not counted as missing. Work
+ * they've already started or handed in is never excused. `skip` clears the
+ * prompt and changes nothing else.
+ */
 app.post("/api/classes/:id/backfill", handler(async (c) => {
   const classId = param(c, "id");
   await requireClassTeacher(c, classId);
-  const { studentId, assignmentIds } = await c.req.json<{ studentId: string; assignmentIds: string[] }>();
+  const body = await c.req.json<{
+    studentId?: string; studentIds?: string[]; assignmentIds?: string[];
+    dueAt?: string | null; skip?: boolean;
+  }>();
+  const asked = (Array.isArray(body.studentIds) ? body.studentIds : body.studentId ? [body.studentId] : [])
+    // D1 takes at most 100 bound values a statement; nobody adds 90 late joiners at once.
+    .map(String).slice(0, 90);
+  if (!asked.length) throw new HttpError(400, "Choose at least one student");
+
+  const marks = asked.map(() => "?").join(",");
   const enrolled = await db
-    .prepare(`SELECT 1 AS yes FROM enrollments WHERE class_id = ? AND user_id = ? AND role = 'student' AND status = 'active'`)
-    .bind(classId, String(studentId ?? ""))
-    .first();
-  if (!enrolled) throw new HttpError(404, "That student isn't in this class");
-  for (const aid of (Array.isArray(assignmentIds) ? assignmentIds : []).slice(0, 500)) {
-    const assignment = await db
-      .prepare(`SELECT id FROM assignments WHERE id = ? AND class_id = ?`)
-      .bind(aid, classId)
-      .first();
-    if (!assignment) continue;
-    const exists = await db
-      .prepare(`SELECT id FROM submissions WHERE assignment_id = ? AND student_id = ?`)
-      .bind(aid, studentId)
-      .first();
-    if (!exists) {
-      await db
-        .prepare(`INSERT INTO submissions (id, assignment_id, student_id, status, created_at, updated_at) VALUES (?, ?, ?, 'not_started', ?, ?)`)
-        .bind(uid(), aid, studentId, now(), now())
-        .run();
+    .prepare(
+      `SELECT user_id FROM enrollments
+        WHERE class_id = ? AND role = 'student' AND status = 'active' AND user_id IN (${marks})`,
+    )
+    .bind(classId, ...asked)
+    .all<{ user_id: string }>();
+  const studentIds = (enrolled.results ?? []).map((r) => r.user_id);
+  if (!studentIds.length) throw new HttpError(404, "Those students aren't in this class");
+
+  let newDue: string | null = null;
+  if (body.dueAt) {
+    const d = new Date(body.dueAt);
+    if (Number.isNaN(d.getTime())) throw new HttpError(400, "That isn't a date");
+    newDue = d.toISOString();
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  let assigned = 0;
+  let excused = 0;
+  if (!body.skip) {
+    const all = await db
+      .prepare(`SELECT id, due_at FROM assignments WHERE class_id = ? AND status = 'active'`)
+      .bind(classId)
+      .all<{ id: string; due_at: string | null }>();
+    const chosen = new Set((Array.isArray(body.assignmentIds) ? body.assignmentIds : []).map(String));
+    const stamp = now();
+    for (const a of all.results ?? []) {
+      const take = chosen.has(a.id);
+      // Only a date that is earlier than the new one moves; a later class date stays.
+      const classDue = a.due_at ? new Date(a.due_at.includes("T") ? a.due_at : a.due_at.replace(" ", "T") + "Z") : null;
+      const extend = take && newDue && classDue && classDue.getTime() < new Date(newDue).getTime() ? newDue : null;
+      if (take) assigned++;
+      else excused++;
+      for (const sid of studentIds) {
+        if (take) {
+          statements.push(
+            db.prepare(
+              `INSERT INTO submissions (id, assignment_id, student_id, status, due_override, excused, created_at, updated_at)
+               VALUES (?, ?, ?, 'not_started', ?, 0, ?, ?)
+               ON CONFLICT(assignment_id, student_id) DO UPDATE SET
+                 excused = 0,
+                 due_override = COALESCE(excluded.due_override, submissions.due_override),
+                 updated_at = excluded.updated_at`,
+            ).bind(uid(), a.id, sid, extend, stamp, stamp),
+          );
+        } else {
+          statements.push(
+            db.prepare(
+              `INSERT INTO submissions (id, assignment_id, student_id, status, excused, created_at, updated_at)
+               VALUES (?, ?, ?, 'not_started', 1, ?, ?)
+               ON CONFLICT(assignment_id, student_id) DO UPDATE SET excused = 1, updated_at = excluded.updated_at
+                 WHERE submissions.submitted_at IS NULL AND submissions.graded_at IS NULL`,
+            ).bind(uid(), a.id, sid, stamp, stamp),
+          );
+        }
+      }
     }
   }
-  await db
-    .prepare(`UPDATE enrollments SET backfill_pending = 0 WHERE class_id = ? AND user_id = ?`)
-    .bind(classId, studentId)
-    .run();
-  return c.json({ ok: true });
+  statements.push(
+    db.prepare(`UPDATE enrollments SET backfill_pending = 0 WHERE class_id = ? AND user_id IN (${studentIds.map(() => "?").join(",")})`)
+      .bind(classId, ...studentIds),
+  );
+  // D1 caps a batch; a big roster against a long term goes in slices.
+  for (let i = 0; i < statements.length; i += 400) await db.batch(statements.slice(i, i + 400));
+  return c.json({ ok: true, students: studentIds.length, assigned, excused });
 }));

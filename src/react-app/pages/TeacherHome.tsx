@@ -182,6 +182,7 @@ function NewClassModal({ onClose }: { onClose: () => void }) {
 /** The teacher's Classroom courses; picking one imports it, roster and all. */
 function ClassroomCourses({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [courses, setCourses] = useState<ClassroomCourse[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -208,7 +209,7 @@ function ClassroomCourses({ onDone }: { onDone: () => void }) {
     setImportingId(course.id);
     try {
       const students = await listStudents(course.id);
-      const result = await api.post<{ added: number; skipped: { email: string; reason: string }[] }>(
+      const result = await api.post<{ class: { id: string }; added: number; skipped: { email: string; reason: string }[]; backfillPending?: number }>(
         "/api/classes/import-classroom",
         {
           courseId: course.id,
@@ -223,6 +224,12 @@ function ClassroomCourses({ onDone }: { onDone: () => void }) {
       if (result.added > 0) toast.success(`Imported ${result.added} student${result.added === 1 ? "" : "s"}`);
       for (const s of result.skipped ?? []) toast.error(`${s.email}: ${s.reason}`);
       onDone();
+      // A re-sync that brought new students into a class with work already set
+      // goes to that class, where the prompt to give them the work is waiting.
+      if (result.backfillPending && result.class?.id) {
+        qc.invalidateQueries({ queryKey: ["backfill", result.class.id] });
+        navigate(`/classes/${result.class.id}`);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Import failed");
     } finally {

@@ -39,6 +39,8 @@ interface GbSubmission {
   grade_complete: number | null;
   /** This student's own due date, when they have an extension. */
   due_override?: string | null;
+  /** Let off this one: they joined late, or the teacher excused them. */
+  excused?: number;
 }
 
 interface GradebookResponse {
@@ -192,10 +194,11 @@ function surnameFirst(name: string): { sort: string; label: string } {
   return { sort: `${last} ${parts.join(" ")}`.toLowerCase(), label: `${last}, ${parts.join(" ")}` };
 }
 
-type CellState = "graded" | "low" | "to-grade" | "missing" | "open";
+type CellState = "graded" | "low" | "to-grade" | "missing" | "open" | "excused";
 
 /** What one student has for one assignment, and how to show it. */
 function gradeCell(a: GbAssignment, sub: GbSubmission | undefined): { text: string; state: CellState; score: number | null } {
+  if (sub?.excused) return { text: "Excused", state: "excused", score: null };
   const handedIn = sub?.status === "submitted" || sub?.status === "returned";
   const max = a.points_max || 0;
   if (sub && a.grading === "points" && sub.grade_points !== null) {
@@ -224,6 +227,7 @@ const CELL_TONE: Record<CellState, string> = {
   "to-grade": "bg-[#fbe7b5] font-bold text-[#6b4f10]",
   missing: "bg-[#f6d5cc] font-bold text-[#7d2716]",
   open: "text-pine/40",
+  excused: "italic text-pine/50",
 };
 
 const median = (xs: number[]) => {

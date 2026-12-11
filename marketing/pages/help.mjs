@@ -241,6 +241,17 @@ const BODY = () => `
          offer this.`,
       ],
       [
+        "A student joined late. Do they get the work I've already set?",
+        `You choose. When students join after you've set work, by class code, by invite or from a
+         Classroom sync, Notesanity asks which of the class's assignments they should get, all ticked to
+         start with. Anything due before a date you pick (a week from today unless you change it) gets
+         that date for them, so they don't start out missing work; everyone else keeps the class's dates.
+         Anything you untick is <b>excused</b>: it doesn't show up for them or their family, and the
+         gradebook shows <b>Excused</b> rather than <b>Missing</b>. <b>Not now</b> leaves a reminder on the
+         class page. To change your mind about one assignment later, open that student while you grade it
+         and use <b>Excuse this student</b> or <b>Give it to them after all</b>.`,
+      ],
+      [
         "Can I put a whole document into my page library?",
         `Yes. On the Library page, <b>Add pages</b> takes a PDF, Word or PowerPoint file, or one from
          Google Drive, shows you every page in it with none ticked, and saves the ones you tick (or
