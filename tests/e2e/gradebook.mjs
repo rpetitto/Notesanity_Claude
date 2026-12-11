@@ -82,7 +82,7 @@ await p.locator("[data-testid=gradebook]").waitFor();
 for (const l of ["Skip", "Skip tour"]) { const x = p.getByRole("button", { name: l, exact: true }); if (await x.count()) await x.first().click().catch(() => {}); }
 
 const table = p.locator("[data-testid=gradebook]");
-const headers = await table.locator("thead th").allInnerTexts();
+const headers = await table.locator("thead th:not([aria-hidden])").allInnerTexts();
 check("first columns are Student and Average", headers[0].trim() === "Student" && headers[1].trim() === "Average", JSON.stringify(headers.slice(0, 2)));
 check("an assignment column per assignment", headers.length === 2 + 4, String(headers.length));
 check("newest assignment first", /Essay draft/.test(headers[2]) && /Vocab check/.test(headers[3]) && /Fractions quiz/.test(headers[5]), headers.slice(2).map((h) => h.split("\n")[1]).join(" | "));
@@ -150,6 +150,49 @@ await pp.goto(`${B}/classes/${cls.id}/gradebook`);
 await pp.locator("[data-testid=gradebook]").waitFor();
 check("phone: the page doesn't scroll sideways; the table scrolls inside its frame", !(await pp.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
 await pp.screenshot({ path: `${SHOTS}/gradebook-phone.png` });
+
+// Full width: with a term's worth of work the gradebook fills the page and
+// scrolls sideways inside its frame, names and header row pinned.
+for (let i = 1; i <= 14; i++) {
+  const id = await make(`Warm-up ${i}`, { grading: "points", pointsMax: 10, dueAt: new Date(Date.now() - (10 + i) * day).toISOString() });
+  await grade(id, "Mike Anderson", { points: 7 + (i % 4) });
+  if (i % 3) await grade(id, "Renee Flaherty", { points: 4 + (i % 6) });
+}
+for (const [label, vp] of [["desktop", { width: 1600, height: 1000 }], ["ipad", { width: 1024, height: 1366 }], ["ipad-landscape", { width: 1366, height: 1024 }], ["phone", { width: 390, height: 844 }]]) {
+  const c = await b.newContext({ viewport: vp, deviceScaleFactor: 2, hasTouch: label !== "desktop" });
+  { const [n, v] = T.cookie().split("="); await c.addCookies([{ name: n, value: v, url: B }]); }
+  const q = await c.newPage();
+  q.on("pageerror", (e) => errors.push(e.message));
+  await q.goto(`${B}/classes/${cls.id}?tab=gradebook`);
+  await q.locator("[data-testid=gradebook]").waitFor();
+  for (const l of ["Skip", "Skip tour"]) { const x = q.getByRole("button", { name: l, exact: true }); if (await x.count()) await x.first().click().catch(() => {}); }
+  await q.waitForTimeout(300);
+  const m = await q.evaluate(() => {
+    const box = document.querySelector("[data-testid=gradebook-scroll]");
+    const main = document.querySelector("main");
+    const pad = parseFloat(getComputedStyle(main).paddingLeft) + parseFloat(getComputedStyle(main).paddingRight);
+    return { box: box.getBoundingClientRect().width, avail: main.clientWidth - pad, overflow: box.scrollWidth > box.clientWidth, pageScroll: document.documentElement.scrollWidth > innerWidth };
+  });
+  check(`${label}: gradebook spans the page width`, Math.abs(m.box - m.avail) < 2, `${Math.round(m.box)} of ${Math.round(m.avail)}`);
+  check(`${label}: many assignments scroll sideways inside the frame`, m.overflow);
+  check(`${label}: the page itself doesn't scroll sideways`, !m.pageScroll);
+  await q.screenshot({ path: `${SHOTS}/wide-${label}-1.png` });
+  const scroller = q.locator("[data-testid=gradebook-scroll]");
+  const nameX = async () => (await q.locator("[data-testid=gradebook] tbody th").first().boundingBox()).x;
+  const headY = async () => (await q.locator("[data-testid=gradebook] thead th").nth(4).boundingBox()).y;
+  const x0 = await nameX(); const y0 = await headY();
+  await scroller.evaluate((el) => { el.scrollLeft = 600; el.scrollTop = 120; });
+  await q.waitForTimeout(200);
+  check(`${label}: student names stay put when scrolled sideways`, Math.abs((await nameX()) - x0) < 1);
+  check(`${label}: the header row stays put when scrolled down`, Math.abs((await headY()) - y0) < 1);
+  {
+    const r = await q.locator("[data-testid=gradebook] thead th").first().boundingBox();
+    const top = await q.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("th")?.textContent?.trim(), [r.x + 20, r.y + r.height - 10]);
+    check(`${label}: the Student corner stays on top when scrolled`, top === "Student", top);
+  }
+  await q.screenshot({ path: `${SHOTS}/wide-${label}-2-scrolled.png` });
+  await c.close();
+}
 
 check("no page errors", errors.length === 0, errors.join(" | "));
 await b.close();

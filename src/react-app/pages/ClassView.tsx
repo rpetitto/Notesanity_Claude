@@ -1259,8 +1259,12 @@ export default function ClassView() {
   const joinCode = cls.joinCode ?? cls.join_code;
   const pendingStudents = backfillQ.data?.students ?? [];
 
+  // The teacher gradebook takes the whole window width, like its own page,
+  // so a term's worth of assignments has room.
+  const gradebookWide = tab === "gradebook" && isTeacher;
+
   return (
-    <Shell>
+    <Shell wide={gradebookWide}>
       {isTeacher && pendingStudents.length > 0 && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[22px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] px-4 py-3">
           <div className="text-[16px] text-[#5c4611]">
