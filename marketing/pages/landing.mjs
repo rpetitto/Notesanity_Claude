@@ -185,9 +185,10 @@ const HERO_CSS = `
 .hero-sec{position:relative;overflow:hidden;padding:64px 0 72px;
   background:
     radial-gradient(ellipse 55% 60% at 82% 42%,rgba(127,209,174,.45),transparent 70%),
-    radial-gradient(rgba(32,48,44,.13) 1.3px,transparent 1.5px) 0 0/24px 24px}
+    radial-gradient(rgba(32,48,44,.11) 1.3px,transparent 1.5px) 0 0/24px 24px,
+    var(--white)}
 .hero-sec::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;
-  background:linear-gradient(to bottom,rgba(244,239,230,0),var(--oat));pointer-events:none}
+  background:linear-gradient(to bottom,rgba(255,255,255,0),var(--white));pointer-events:none}
 .hero-sec .wrap{position:relative;z-index:1}
 .hero h1{font-size:clamp(40px,6.2vw,68px);line-height:1.02;letter-spacing:-.025em;margin-bottom:22px}
 /* A highlighter pass over the punchline, drawn once on load. */
@@ -281,6 +282,14 @@ const PAGE_CSS = `
 @media(min-width:760px){.privacy-card{grid-template-columns:auto 1fr;gap:30px}}
 .shield{width:72px;height:72px;border-radius:20px;border:3px solid var(--pine);background:var(--mint);display:flex;align-items:center;justify-content:center}
 .final h2{font-size:clamp(34px,5vw,56px)}
+
+/* Oat is the page's paper, not every section's: white and mint carry most of it,
+   so the one oat section left (the features) reads as warmth rather than beige. */
+.bg-white{background:var(--white)}
+.bg-mint{background:var(--mint);border-block:3px solid var(--pine)}
+.bg-mint .eyebrow{color:var(--pine)}
+.bg-mint .demo figcaption{color:var(--pine)}
+.site-header{background:rgba(255,255,255,.95)}
 </style>`;
 
 const DEMO_SCRIPT = `
@@ -344,7 +353,7 @@ ${PAGE_CSS}
   </div>
 </section>
 
-<section style="padding:8px 0 24px">
+<section class="bg-white" style="padding:8px 0 56px">
   <div class="wrap">
     <ul class="works">
       <li class="works-label" style="border:0;background:none;padding:0">Works with</li>
@@ -357,7 +366,7 @@ ${PAGE_CSS}
   </div>
 </section>
 
-<section class="band" style="margin-top:40px">
+<section class="band">
   <div class="wrap reveal">
     <p class="eyebrow">Why it finally sticks</p>
     <h2>The whole class set, in one place.</h2>
@@ -380,7 +389,7 @@ ${PAGE_CSS}
   </div>
 </section>
 
-<section>
+<section class="bg-white">
   <div class="wrap">
     <p class="eyebrow">How it works</p>
     <h2>Build it, push it, assign it, grade it.</h2>
@@ -418,7 +427,7 @@ ${PAGE_CSS}
   </div>
 </section>
 
-<section id="see-it">
+<section id="see-it" class="bg-mint">
   <div class="wrap">
     <p class="eyebrow">See it work</p>
     <h2>Thirty seconds of a worksheet coming back.</h2>
@@ -477,7 +486,7 @@ ${PAGE_CSS}
 </section>
 
 
-<section>
+<section class="bg-white">
   <div class="wrap">
     <div class="card privacy-card reveal">
       <div class="shield" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#20302C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></svg></div>
