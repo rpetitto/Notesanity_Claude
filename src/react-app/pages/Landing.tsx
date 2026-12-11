@@ -163,19 +163,25 @@ export default function Landing({ error }: { error?: Error | null }) {
   });
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-oat px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center justify-center gap-3">
-          <Logo size={44} />
-          <span className="wordmark text-[34px] text-pine">Notesanity</span>
-        </div>
-        <div className="measure mx-auto mb-7 text-center">
-          <p className="font-display text-[19px] text-pine">Stop passing out paper — and chasing it down later.</p>
-          <p className="mt-1 text-pine/75">
-            One push gets it to your whole class. Update it instantly, assign just the pages you need.
-          </p>
-        </div>
-
+    <div className="flex min-h-dvh flex-col bg-oat">
+      <SiteHeader />
+      <main id="main" className="flex-1 px-3 py-5 sm:px-5 sm:py-10">
+        <div className="signin-sheet mx-auto max-w-[1100px]">
+          <div className="signin-holes" aria-hidden><i /><i /><i /></div>
+          <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-12">
+            <div className="min-w-0">
+              <p className="mb-2 font-display text-[14px] tracking-[0.06em] text-pine/65 uppercase sm:text-[16px]">
+                Sign in or start free
+              </p>
+              <h1 className="mb-0 text-[clamp(30px,8vw,40px)] leading-[1.05] tracking-[-0.02em] lg:mb-5 lg:text-[clamp(40px,4.6vw,54px)]">
+                Pick up right where <span className="signin-hl">you left off.</span>
+              </h1>
+              <p className="hidden max-w-[44ch] text-[19px] leading-relaxed text-pine/75 lg:block">
+                Stop passing out paper and chasing it down later. One push gets it to your whole class, you can
+                update it instantly, and you assign just the pages you need.
+              </p>
+            </div>
+            <div className="mx-auto w-full max-w-md lg:max-w-none">
         {blocked && (
           <div className="mb-5 rounded-[22px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] p-4 text-[#5c4611]">
             <div className="font-display text-[17px]">We can't sign you in</div>
@@ -200,10 +206,10 @@ export default function Landing({ error }: { error?: Error | null }) {
           </div>
         )}
 
-        <div className="rounded-[22px] border-[3px] border-pine bg-white p-5 shadow-[6px_6px_0_0_var(--color-pine)]">
+        <div className="rounded-[22px] border-[3px] border-pine bg-white p-5 shadow-[6px_6px_0_0_var(--color-pine)] max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
           {!door ? (
             <div>
-              <h1 className="mb-1 text-[22px]">Who's signing in?</h1>
+              <h2 className="mb-1 text-[22px]">Who's signing in?</h2>
               <p className="mb-4 text-[16px] text-pine/70">So we can set up the right space — and check it's really you.</p>
               <div className="space-y-2.5" role="list">
                 {DOORS.map(({ key, label, hint, icon: Icon }) => (
@@ -231,7 +237,7 @@ export default function Landing({ error }: { error?: Error | null }) {
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-pine bg-mint">
                 <Check className="h-7 w-7 text-pine" strokeWidth={2.5} />
               </div>
-              <h1 className="mt-4 text-[22px]">Check your email</h1>
+              <h2 className="mt-4 text-[22px]">Check your email</h2>
               {register ? (
                 <p className="measure mx-auto mt-2 text-pine/75">
                   To finish signing up, open the link we sent to <span className="font-bold">{email}</span>. Your
@@ -457,8 +463,65 @@ export default function Landing({ error }: { error?: Error | null }) {
             </>
           )}
         </div>
-      </div>
+            </div>
+          </div>
+        </div>
+        <SiteFootnote />
+      </main>
     </div>
+  );
+}
+
+const NAV = [
+  { href: "/help", label: "Help" },
+  { href: "/pricing", label: "Pricing" },
+  { href: "/status", label: "Status" },
+];
+
+/**
+ * The marketing site's header, so arriving here from the landing page feels
+ * like the next page of the same site rather than a different app. The brand
+ * and the button both go back to the landing page (signed out, "/" is the
+ * static landing page; see entry.ts).
+ */
+function SiteHeader() {
+  return (
+    <header className="sticky top-0 z-30 border-b-2 border-pine/14 bg-oat/95 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-[1060px] items-center gap-4 px-4 sm:px-5">
+        <a href="/" className="flex shrink-0 items-center gap-2.5 text-pine no-underline" aria-label="Notesanity home">
+          <Logo size={30} />
+          <span className="font-display text-[22px] font-bold">Notesanity</span>
+        </a>
+        <nav aria-label="Main" className="ml-2 hidden gap-1 min-[860px]:flex">
+          {NAV.map((n) => (
+            <a key={n.href} href={n.href} className="inline-flex min-h-[44px] items-center rounded-full px-3.5 font-display text-[16px] font-bold text-pine no-underline hover:bg-pine/7">
+              {n.label}
+            </a>
+          ))}
+        </nav>
+        <a
+          href="/"
+          className="ml-auto inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border-[3px] border-pine bg-white px-4 font-display text-[16px] font-bold text-pine no-underline shadow-[3px_3px_0_0_var(--color-pine)] transition-[transform,box-shadow] hover:bg-oat active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+        >
+          <ArrowLeft className="h-4 w-4" strokeWidth={2.75} />
+          <span className="max-[359px]:hidden">Back to</span> home
+        </a>
+      </div>
+    </header>
+  );
+}
+
+function SiteFootnote() {
+  const link = "text-pine/70 underline-offset-2 hover:text-pine hover:underline";
+  return (
+    <nav aria-label="More" className="mx-auto mt-6 mb-2 flex max-w-[1100px] flex-wrap items-center justify-center gap-x-4 gap-y-0 text-[15px]">
+      <a href="/" className={cn(link, "inline-flex min-h-[44px] items-center gap-1 font-display font-bold text-pine")}>
+        <ArrowLeft className="h-4 w-4" strokeWidth={2.75} /> Back to notesanity.com
+      </a>
+      <a href="/help" className={cn(link, "inline-flex min-h-[44px] items-center")}>Help</a>
+      <a href="/privacy" className={cn(link, "inline-flex min-h-[44px] items-center")}>Privacy</a>
+      <a href="/terms" className={cn(link, "inline-flex min-h-[44px] items-center")}>Terms</a>
+    </nav>
   );
 }
 

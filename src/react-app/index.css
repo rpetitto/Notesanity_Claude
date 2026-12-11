@@ -234,3 +234,44 @@ a {
     radial-gradient(farthest-side at 50% 100%, rgb(32 48 44 / 0.22), transparent) bottom / 100% 12px no-repeat scroll,
     #fff;
 }
+
+/* ---- Sign-in page: the landing page's notebook sheet, so leaving the marketing
+   site for the app doesn't feel like leaving the brand. Values mirror
+   marketing/pages/landing.mjs (.sheet, .holes, .hl, .trust); keep them in step. */
+.signin-sheet {
+  position: relative;
+  background:
+    linear-gradient(to right, transparent 63px, rgba(127, 209, 174, 0.9) 63px 65px, transparent 65px),
+    repeating-linear-gradient(to bottom, transparent 0 31px, rgba(32, 48, 44, 0.075) 31px 32px) 0 14px,
+    #fffefb;
+  border: 3px solid var(--color-pine);
+  border-radius: 22px;
+  box-shadow: 6px 6px 0 0 var(--color-pine);
+  padding: 48px clamp(20px, 4vw, 52px) 48px 96px;
+}
+.signin-holes {
+  position: absolute; left: 22px; top: 0; bottom: 0;
+  display: flex; flex-direction: column; justify-content: space-around; padding: 40px 0;
+}
+.signin-holes i {
+  width: 22px; height: 22px; border-radius: 999px; background: var(--color-oat);
+  border: 2px solid rgba(32, 48, 44, 0.25); box-shadow: inset 2px 2px 0 rgba(32, 48, 44, 0.12);
+}
+@media (max-width: 700px) {
+  .signin-sheet {
+    padding: 28px 14px 28px 38px; overflow: hidden;
+    background:
+      linear-gradient(to right, transparent 25px, rgba(127, 209, 174, 0.9) 25px 27px, transparent 27px),
+      repeating-linear-gradient(to bottom, transparent 0 31px, rgba(32, 48, 44, 0.075) 31px 32px) 0 14px,
+      #fffefb;
+  }
+  .signin-holes { left: 6px; }
+  .signin-holes i { width: 13px; height: 13px; }
+}
+.signin-hl {
+  white-space: nowrap; padding: 0 0.08em; margin: 0 -0.08em;
+  background: linear-gradient(transparent 56%, var(--color-mint) 56%, var(--color-mint) 90%, transparent 90%) no-repeat 0 0 / 100% 100%;
+  animation: signin-hl-draw 0.9s cubic-bezier(0.6, 0, 0.2, 1) 0.35s both;
+}
+@keyframes signin-hl-draw { from { background-size: 0 100%; } }
+@media (prefers-reduced-motion: reduce) { .signin-hl { animation: none; } }
