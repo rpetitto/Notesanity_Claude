@@ -28,6 +28,7 @@ import { normalizeAnswer, parseKey, type AnswerKey } from "../../shared/answers.
 import { Avatar, ErrorNote, Spinner } from "../components/Shell";
 import { Button, Chip, Input, Modal, Select, Textarea } from "../components/ui";
 import { cn } from "../lib/utils";
+import { useBackTo } from "../lib/useBackTo";
 
 interface CheckPage {
   id: string; seq: number; asset_key: string | null; source_index: number;
@@ -292,6 +293,7 @@ export default function CheckByQuestion() {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryKey = ["check", assignmentId];
+  const goBack = useBackTo(`/assignments/${assignmentId}`);
 
   const sheet = useQuery({
     queryKey,
@@ -354,8 +356,6 @@ export default function CheckByQuestion() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const back = `/assignments/${assignmentId}`;
-
   if (sheet.isLoading) return <Spinner label="Reading every answer…" />;
   if (sheet.error) return <div className="p-6"><ErrorNote error={sheet.error as Error} /></div>;
   if (!data) return null;
@@ -363,13 +363,15 @@ export default function CheckByQuestion() {
   return (
     <div className="flex h-dvh flex-col bg-oat">
       <header className="flex flex-wrap items-center gap-3 border-b-2 border-pine/12 bg-white px-3 py-2">
-        <Link
-          to={back}
+        {/* Pops history (see LiveClass): a link here bounced against Grading's own back. */}
+        <button
+          type="button"
+          onClick={goBack}
           aria-label="Back to grading"
           className="inline-flex h-11 w-11 items-center justify-center rounded-full border-[3px] border-pine bg-white text-pine hover:bg-oat"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-        </Link>
+        </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-[17px] font-bold text-pine">Check by question</h1>
           <div className="truncate text-[16px] text-pine/70">{data.assignment.title}</div>

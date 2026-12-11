@@ -21,6 +21,7 @@ import PageThumb from "../components/PageThumb";
 import { Avatar, ErrorNote, Spinner } from "../components/Shell";
 import { Select } from "../components/ui";
 import { cn, relativeTime } from "../lib/utils";
+import { useBackTo } from "../lib/useBackTo";
 
 const POLL_MS = 4000;
 /** Saved within this long ago reads as "writing now". */
@@ -51,6 +52,7 @@ export default function LiveClass() {
   const { notebookId = "" } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const pinned = searchParams.get("page") || "";
+  const goBack = useBackTo(`/notebooks/${notebookId}/edit`);
   const [size, setSizeState] = useState<Size>(() => {
     try { const v = localStorage.getItem(SIZE_KEY); if (v && v in SIZES) return v as Size; } catch { /* private mode */ }
     return "medium";
@@ -167,13 +169,17 @@ export default function LiveClass() {
   return (
     <div className="flex min-h-dvh flex-col bg-oat">
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b-2 border-pine/12 bg-white px-3 py-2">
-        <Link
-          to={`/notebooks/${notebookId}/edit`}
-          aria-label="Back to the notebook"
+        {/* Back pops history rather than linking to the notebook. A link pushed a
+            fresh notebook entry, and the notebook's own back button pops
+            history — so it landed on Live again and the two bounced forever. */}
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Back"
           className="inline-flex h-11 w-11 items-center justify-center rounded-full border-[3px] border-pine bg-white text-pine hover:bg-oat"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-        </Link>
+        </button>
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-2 truncate font-display text-[17px] font-bold text-pine">
             <span className={cn("inline-block h-2.5 w-2.5 shrink-0 rounded-full", paused ? "bg-pine/30" : "bg-[#2f9a6d] motion-safe:animate-pulse")} aria-hidden />

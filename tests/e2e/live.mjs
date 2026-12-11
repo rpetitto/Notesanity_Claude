@@ -138,6 +138,26 @@ await tile(Cal).locator("a").click();
 await p.waitForURL(/\/students\//);
 check("a tile opens that student's notebook at that page", p.url().includes(`/students/${Cal.id}/notebooks/${nb}?page=${P1}`), p.url());
 
+// Back goes back. Live's back arrow used to be a link to the notebook, which
+// pushed a second notebook entry; the notebook's own back arrow pops history,
+// so it went to Live, whose arrow pushed the notebook again, forever.
+await p.goto(`${B}/classes/${cls.id}`);
+await p.locator(`a[href="/notebooks/${nb}/edit"]`).first().click();
+await p.waitForURL(/\/edit$/);
+await p.getByRole("link", { name: "Live", exact: true }).click();
+await p.locator("[data-testid=live-tile]").first().waitFor();
+await p.getByRole("button", { name: "Back", exact: true }).click();
+await p.waitForURL(/\/edit$/);
+check("Live's back arrow returns to the notebook", p.url().endsWith(`/notebooks/${nb}/edit`), p.url());
+await p.getByRole("button", { name: "Back", exact: true }).first().click();
+await p.waitForURL((u) => !u.pathname.startsWith("/notebooks/"));
+check("the notebook's back arrow then leaves the notebook, not back into Live", p.url().endsWith(`/classes/${cls.id}`), p.url());
+await p.goForward(); await p.goForward();
+await p.locator("[data-testid=live-tile]").first().waitFor();
+await p.goBack(); await p.goBack();
+await p.waitForURL((u) => u.pathname === `/classes/${cls.id}`);
+check("the browser's back button walks out of Live and the notebook", p.url().endsWith(`/classes/${cls.id}`), p.url());
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await b.close();
 const failed = results.filter((r) => !r).length;
