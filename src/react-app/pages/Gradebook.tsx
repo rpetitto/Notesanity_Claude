@@ -306,8 +306,11 @@ function TeacherGradebook({ classId, embedded }: { classId: string; embedded?: b
   const classAverage = averages.length ? round1(averages.reduce((n, x) => n + x, 0) / averages.length) : null;
   const classMedian = averages.length ? round1(median(averages)!) : null;
 
+  // After nameCol in cn(), so its z-30 wins over the column's z-10 and the
+  // corner stays above the pinned header row when scrolled sideways.
   const corner = "sticky left-0 z-30 bg-oat";
-  const nameCol = "sticky left-0 z-10 w-[200px] min-w-[200px] max-w-[200px] border-r-2 border-pine/15";
+  // Narrower name column on a phone so a score or two still fits beside it.
+  const nameCol = "sticky left-0 z-10 w-[150px] min-w-[150px] max-w-[150px] sm:w-[200px] sm:min-w-[200px] sm:max-w-[200px] border-r-2 border-pine/15";
   const avgCol = "w-[92px] min-w-[92px] border-r-2 border-pine/15 text-right";
   const col = "w-[118px] min-w-[118px] max-w-[118px] border-r border-pine/10";
 
@@ -349,11 +352,13 @@ function TeacherGradebook({ classId, embedded }: { classId: string; embedded?: b
             <span className="inline-flex items-center gap-1.5"><span className="font-bold text-[#a3341f]">Red</span> score: under 60%</span>
           </div>
 
-          <div className="max-h-[72vh] w-fit max-w-full overflow-auto rounded-[22px] border-[3px] border-pine bg-white" role="region" aria-label="Gradebook" tabIndex={0}>
-            <table className="border-separate border-spacing-0 text-[16px]" data-testid="gradebook">
+          {/* Full width of the page; many assignments scroll sideways inside it,
+              with the names and the header row pinned. */}
+          <div className="max-h-[72vh] w-full overflow-auto overscroll-x-contain rounded-[22px] border-[3px] border-pine bg-white" role="region" aria-label="Gradebook" tabIndex={0} data-testid="gradebook-scroll">
+            <table className="min-w-full border-separate border-spacing-0 text-[16px]" data-testid="gradebook">
               <thead>
                 <tr>
-                  <th scope="col" className={cn(corner, nameCol, "top-0 border-b-2 border-pine/25 px-3 py-2 text-left align-bottom font-display text-pine")}>
+                  <th scope="col" className={cn(nameCol, corner, "top-0 border-b-2 border-pine/25 px-3 py-2 text-left align-bottom font-display text-pine")}>
                     Student
                   </th>
                   <th scope="col" className={cn(avgCol, "sticky top-0 z-20 border-b-2 border-pine/25 bg-oat px-3 py-2 align-bottom font-display text-pine")}>
@@ -374,6 +379,8 @@ function TeacherGradebook({ classId, embedded }: { classId: string; embedded?: b
                       </Link>
                     </th>
                   ))}
+                  {/* Takes up the spare width when there are only a few assignments. */}
+                  <th aria-hidden className="sticky top-0 z-20 w-full border-b-2 border-pine/25 bg-oat p-0" />
                 </tr>
               </thead>
               <tbody>
@@ -404,6 +411,7 @@ function TeacherGradebook({ classId, embedded }: { classId: string; embedded?: b
                           </td>
                         );
                       })}
+                      <td aria-hidden className="border-b border-pine/10" />
                     </tr>
                   );
                 })}
@@ -416,6 +424,7 @@ function TeacherGradebook({ classId, embedded }: { classId: string; embedded?: b
                     {assignments.map((a) => (
                       <td key={a.id} className={cn(col, "border-t-2 border-pine/20 px-2 py-2 text-center tabular-nums text-pine/80")}>{columnStats(a)[key]}</td>
                     ))}
+                    <td aria-hidden className="border-t-2 border-pine/20" />
                   </tr>
                 ))}
               </tfoot>

@@ -48,6 +48,7 @@ const RELEASES = [
       ["better", "<b>Live</b> shows the outline of the class while it connects, rather than saying nobody's there."],
       ["fixed", "<b>Long menus scroll.</b> <b>Add element</b>, <b>Add page</b>, the &#8943; menus, your account menu and the pen options used to open taller than the screen on an iPad, a phone held sideways or a short laptop, and the last few choices, like <b>Find blanks on this page</b>, couldn't be reached. They now stop at the edge of the screen and scroll, with a soft shade at the bottom when there's more below."],
       ["fixed", "<b>Back left you stuck in Live.</b> Pressing back from Live, Check by question or a parent's view of a notebook bounced between that screen and the notebook. It now takes you back to where you came from."],
+      ["better", "<b>The gradebook uses the whole screen.</b> In a class, the Gradebook tab now spreads across the full width of the window, and when there are more assignments than fit, the table scrolls sideways with student names and the assignment row staying in place."],
       ["fixed", "<b>Answer box names covered the worksheet.</b> In the editor, each box's name was printed large over the page. Names are now small and only show when you point at a box or select it."],
       ["fixed", "<b>Saving an assignment kept you there.</b> Saving or cancelling an assignment's edit screen sent you to the class page. It now returns you to where you opened it from: the assignment itself, your Assignments list, or the notebook."],
     ],
