@@ -7,19 +7,39 @@
  * same notebook never refetches.
  */
 
-import * as pdfjsLib from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { normalizeLink } from "../../shared/links.mjs";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+/*
+ * pdf.js itself is a third of a megabyte, so it's fetched the first time a
+ * page is drawn rather than being part of what every screen waits for. The
+ * first thumbnail on screen asks for it, a beat after the screen appears.
+ */
+type PdfJs = typeof import("pdfjs-dist");
+let pdfjsReady: Promise<PdfJs> | null = null;
+function pdfjs(): Promise<PdfJs> {
+  if (!pdfjsReady) {
+    pdfjsReady = import("pdfjs-dist").then((m) => {
+      m.GlobalWorkerOptions.workerSrc = workerUrl;
+      return m;
+    });
+    pdfjsReady.catch(() => { pdfjsReady = null; });
+  }
+  return pdfjsReady;
+}
 
 const docs = new Map<string, Promise<PDFDocumentProxy>>();
 
 export function loadPdf(url: string): Promise<PDFDocumentProxy> {
   let doc = docs.get(url);
   if (!doc) {
-    doc = pdfjsLib.getDocument({ url, withCredentials: true }).promise;
+    // Fetch only the bytes a page being drawn needs. The asset routes answer
+    // range requests, so a thumbnail of a 25 MB packet costs its first page,
+    // not the packet; streaming or auto-fetching would pull the rest down
+    // anyway, once per notebook on a list of them. Larger chunks than the
+    // 64 KB default trade a little waste for far fewer round trips.
+    doc = pdfjs().then((lib) => lib.getDocument({ url, withCredentials: true, disableStream: true, disableAutoFetch: true, rangeChunkSize: 256 * 1024 }).promise);
     docs.set(url, doc);
     doc.catch(() => docs.delete(url));
   }
@@ -29,6 +49,7 @@ export function loadPdf(url: string): Promise<PDFDocumentProxy> {
 export function forgetPdf(url: string) {
   docs.delete(url);
 }
+
 
 /** A link in the document, placed the way a field is: page units, top-left origin. */
 export interface PdfLink {
@@ -61,7 +82,7 @@ export interface PageSize {
  */
 export async function readPageSizes(file: Blob): Promise<PageSize[]> {
   const buf = await file.arrayBuffer();
-  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+  const doc = await (await pdfjs()).getDocument({ data: new Uint8Array(buf) }).promise;
   const out: PageSize[] = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
@@ -118,10 +139,11 @@ interface TextBox { str: string; x: number; y: number; w: number; h: number }
 async function textBoxes(page: PDFPageProxy, viewport: ReturnType<PDFPageProxy["getViewport"]>): Promise<TextBox[]> {
   try {
     const content = await page.getTextContent();
+    const { Util } = await pdfjs();
     const out: TextBox[] = [];
     for (const item of content.items) {
       if (!("str" in item) || !item.str.trim()) continue;
-      const t = pdfjsLib.Util.transform(viewport.transform, item.transform as number[]);
+      const t = Util.transform(viewport.transform, item.transform as number[]);
       const size = Math.hypot(t[2], t[3]) || item.height || 10;
       // `t` puts the run's baseline at (t[4], t[5]); the letters sit above it.
       out.push({ str: item.str, x: t[4], y: t[5] - size, w: item.width * viewport.scale, h: size });
@@ -169,10 +191,16 @@ export async function renderPageToCanvas(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const task = page.render({ canvasContext: ctx, viewport });
+  // A thumbnail scrolled away or a screen left: stop drawing, which also
+  // stops asking for the bytes the rest of the drawing would need — on a
+  // slow connection those requests otherwise queue ahead of the next screen's.
+  const watch = signal ? setInterval(() => { if (signal.canceled) task.cancel(); }, 100) : undefined;
   try {
     await task.promise;
   } catch (err: any) {
-    if (err?.name !== "RenderingCanceledException") throw err;
+    if (!/^RenderingCancell?edException$/.test(err?.name ?? "")) throw err;
+  } finally {
+    if (watch) clearInterval(watch);
   }
 }
 

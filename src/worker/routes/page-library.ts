@@ -41,15 +41,25 @@ async function ownedEntry(userId: string, id: string) {
   return row;
 }
 
-/** What's in my library, newest first — everything a thumbnail needs to render. */
+/**
+ * What's in my library, newest first — everything a thumbnail needs to render.
+ *
+ * `asset_ref` names the oldest entry that shares this entry's document. Pages
+ * saved out of one packet all point at one copy of it, so the thumbnails ask
+ * for it by that one entry and the browser fetches and opens it once, rather
+ * than once per page.
+ */
 app.get("/api/my/page-library", handler(async (c) => {
   const user = await requireTeacher(c);
   await requirePlan(user, "pro", "The page library");
   const rows = await db
     .prepare(
       `SELECT id, title, asset_key <> '' AS has_asset, source_index, width, height,
-              pattern, pattern_color, created_at
-         FROM library_pages WHERE owner_id = ? ORDER BY created_at DESC`,
+              pattern, pattern_color, created_at,
+              CASE WHEN asset_key = '' THEN id ELSE
+                (SELECT s.id FROM library_pages s WHERE s.owner_id = l.owner_id AND s.asset_key = l.asset_key
+                  ORDER BY s.created_at, s.id LIMIT 1) END AS asset_ref
+         FROM library_pages l WHERE owner_id = ? ORDER BY created_at DESC`,
     )
     .bind(user.id)
     .all();
@@ -69,11 +79,9 @@ app.get("/api/my/page-library/:id/asset", handler(async (c) => {
   await requirePlan(user, "pro", "The page library");
   const entry = await ownedEntry(user.id, param(c, "id"));
   if (!entry.asset_key) throw new HttpError(404, "That page has no document behind it");
-  const obj = await storage.get(entry.asset_key);
-  if (!obj) throw new HttpError(404, "Asset not found");
-  return new Response(await obj.arrayBuffer(), {
-    headers: fileHeaders("application/pdf", "private, max-age=31536000, immutable"),
-  });
+  const res = await storage.respond(entry.asset_key, c.req.raw, fileHeaders("application/pdf", "private, max-age=31536000, immutable"));
+  if (!res) throw new HttpError(404, "Asset not found");
+  return res;
 }));
 
 /** Save one of my notebook's pages into my library. */
@@ -238,11 +246,9 @@ app.get("/api/my/page-library/asset", handler(async (c) => {
   const user = await requireTeacher(c);
   await requirePlan(user, "pro", "The page library");
   const key = ownedAssetKey(user.id, c.req.query("key") || "");
-  const obj = await storage.get(key);
-  if (!obj) throw new HttpError(404, "Document not found");
-  return new Response(await obj.arrayBuffer(), {
-    headers: fileHeaders("application/pdf", "private, max-age=31536000, immutable"),
-  });
+  const res = await storage.respond(key, c.req.raw, fileHeaders("application/pdf", "private, max-age=31536000, immutable"));
+  if (!res) throw new HttpError(404, "Document not found");
+  return res;
 }));
 
 /** The pages chosen out of an upload, each becoming its own entry. */

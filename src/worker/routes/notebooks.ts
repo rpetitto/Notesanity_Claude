@@ -167,12 +167,11 @@ app.get("/api/notebooks/:id/asset", handler(async (c) => {
       .first();
     if (!shown) throw new HttpError(404, "Asset not found");
   }
-  const obj = await storage.get(key);
-  if (!obj) throw new HttpError(404, "Asset not found");
-  return new Response(await obj.arrayBuffer(), {
-    // Immutable: asset keys are content-addressed by uuid and never rewritten.
-    headers: fileHeaders("application/pdf", "private, max-age=31536000, immutable"),
-  });
+  // Immutable: asset keys are content-addressed by uuid and never rewritten.
+  // Served in ranges, so a thumbnail or a first page doesn't wait for the whole file.
+  const res = await storage.respond(key, c.req.raw, fileHeaders("application/pdf", "private, max-age=31536000, immutable"));
+  if (!res) throw new HttpError(404, "Asset not found");
+  return res;
 }));
 
 /** Full notebook: pages (ordered) plus their form fields. */

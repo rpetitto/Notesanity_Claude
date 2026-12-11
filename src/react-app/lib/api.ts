@@ -221,6 +221,8 @@ export interface LibraryPageRec {
   pattern: string;
   pattern_color: string;
   created_at: string;
+  /** The entry whose URL serves this one's document — shared by every page saved from it. */
+  asset_ref?: string;
 }
 
 /**
@@ -233,7 +235,7 @@ export interface LibraryPageRec {
  */
 export function libraryPageSource(p: LibraryPageRec) {
   return {
-    pdfUrl: `/api/my/page-library/${p.id}/asset`,
+    pdfUrl: `/api/my/page-library/${p.asset_ref || p.id}/asset`,
     sourceIndex: p.source_index,
     pageWidth: p.width,
     pageHeight: p.height,

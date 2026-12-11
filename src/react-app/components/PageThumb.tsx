@@ -1,8 +1,27 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { renderPageToCanvas } from "../lib/pdf";
 import { isPattern, renderPatternToCanvas, DEFAULT_PATTERN_COLOR } from "../lib/patterns";
 import { drawLayerThumb, type LayerData } from "../lib/ink";
 import { cn } from "../lib/utils";
+
+/**
+ * Thumbnails already drawn this visit, by everything that decides how they
+ * look. Coming back to a screen paints them at once instead of showing grey
+ * boxes while the same pages are drawn again. Oldest go first past the cap
+ * (a 120px thumbnail is about 75 KB).
+ */
+const drawn = new Map<string, HTMLCanvasElement>();
+const DRAWN_CAP = 200;
+function remember(key: string, from: HTMLCanvasElement) {
+  if (!from.width || !from.height) return;
+  const copy = document.createElement("canvas");
+  copy.width = from.width;
+  copy.height = from.height;
+  copy.getContext("2d")?.drawImage(from, 0, 0);
+  drawn.delete(key);
+  drawn.set(key, copy);
+  if (drawn.size > DRAWN_CAP) drawn.delete(drawn.keys().next().value!);
+}
 
 /**
  * A small rendered preview of one notebook page.
@@ -14,7 +33,7 @@ import { cn } from "../lib/utils";
  */
 export default function PageThumb({
   pdfUrl, sourceIndex, pageWidth, pageHeight, pattern, patternColor, width = 96, className, dimmed,
-  overlays, revision,
+  overlays, revision, dpr = 1,
 }: {
   pdfUrl: string;
   sourceIndex: number;
@@ -38,6 +57,8 @@ export default function PageThumb({
    * knows the ink changed (the live view) says so here.
    */
   revision?: string | number;
+  /** Pixel density to draw at. Thumbnails are decorative and use 1; a preview shown large passes the screen's. */
+  dpr?: number;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -72,12 +93,45 @@ export default function PageThumb({
     .map((l) => (l ? `${l.s.length}:${l.e.length}` : ""))
     .join("|") + (revision === undefined ? "" : `#${revision}`);
 
+  const drawKey = `${pdfUrl}|${sourceIndex}|${width}|${pageWidth}x${pageHeight}|${pattern ?? ""}|${patternColor ?? ""}|${inkKey}|${dpr}`;
+
+  // Seen before this visit: paint that copy now, before the page scrolls into
+  // view or pdf.js is asked anything. Without ink there is nothing it could be
+  // stale about, so that copy is the thumbnail; with ink, the real draw below
+  // still runs and replaces it.
+  const fromMemory = useRef(false);
+  useLayoutEffect(() => {
+    const cached = drawn.get(drawKey);
+    const canvas = canvasRef.current;
+    fromMemory.current = false;
+    if (!cached || !canvas) return;
+    canvas.width = cached.width;
+    canvas.height = cached.height;
+    canvas.getContext("2d")?.drawImage(cached, 0, 0);
+    fromMemory.current = true;
+    setReady(true);
+  }, [drawKey]);
+
   useEffect(() => {
     if (!visible || !canvasRef.current) return;
-    const canvas = canvasRef.current;
+    const hasInk = (overlays ?? []).some(Boolean);
+    if (fromMemory.current && !hasInk) return;
+    const shown = canvasRef.current;
+    // Over a remembered copy, draw out of sight and swap it in when done,
+    // rather than blanking the thumbnail while pdf.js works.
+    const canvas = fromMemory.current ? document.createElement("canvas") : shown;
+    const finish = () => {
+      if (canvas !== shown) {
+        shown.width = canvas.width;
+        shown.height = canvas.height;
+        shown.getContext("2d")?.drawImage(canvas, 0, 0);
+      }
+      remember(drawKey, shown);
+      setReady(true);
+    };
     const signal = { canceled: false };
     const scale = width / pageWidth;
-    setReady(false);
+    if (!fromMemory.current) setReady(false);
 
     // Ink goes on last, over whatever the page itself is — so for a PDF it has
     // to wait for the render to resolve, or pdf.js paints straight over it.
@@ -92,7 +146,7 @@ export default function PageThumb({
       if (!ctx) return;
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      for (const layer of overlays ?? []) if (layer) drawLayerThumb(ctx, layer, scale);
+      for (const layer of overlays ?? []) if (layer) drawLayerThumb(ctx, layer, scale * dpr);
       ctx.restore();
     };
 
@@ -100,18 +154,18 @@ export default function PageThumb({
     if (isPattern(pattern)) {
       renderPatternToCanvas(
         pattern, patternColor || DEFAULT_PATTERN_COLOR,
-        pageWidth, pageHeight, canvas, scale, 1,
+        pageWidth, pageHeight, canvas, scale, dpr,
       );
       paintInk();
-      setReady(true);
+      finish();
       return;
     }
-    renderPageToCanvas(pdfUrl, sourceIndex, canvas, scale, 1, signal)
-      .then(() => { if (!signal.canceled) { paintInk(); setReady(true); } })
+    renderPageToCanvas(pdfUrl, sourceIndex, canvas, scale, dpr, signal)
+      .then(() => { if (!signal.canceled) { paintInk(); finish(); } })
       .catch(() => { /* a broken preview shouldn't break the list */ });
     return () => { signal.canceled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, pdfUrl, sourceIndex, width, pageWidth, pageHeight, pattern, patternColor, inkKey]);
+  }, [visible, pdfUrl, sourceIndex, width, pageWidth, pageHeight, pattern, patternColor, inkKey, dpr]);
 
   return (
     <div

@@ -1,12 +1,12 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "./lib/session";
 import { Spinner, ErrorNote } from "./components/Shell";
 import { api } from "./lib/api";
+import { usePrefetchScreens } from "./lib/prefetch";
 import Landing from "./pages/Landing";
 import RolePicker from "./pages/RolePicker";
-import { FamilyChild, FamilyHome, FamilyNotebookView } from "./pages/Family";
 import TeacherHome from "./pages/TeacherHome";
 import StudentHome from "./pages/StudentHome";
 import ClassView from "./pages/ClassView";
@@ -16,18 +16,52 @@ import Settings from "./pages/Settings";
 // student or teacher has any reason to download.
 const Admin = lazy(() => import("./pages/Admin"));
 
-import NotebookEditor from "./pages/NotebookEditor";
-import UploadNotebook from "./pages/UploadNotebook";
-import Workspace from "./pages/Workspace";
-import AssignmentEditor from "./pages/AssignmentEditor";
-import Grading from "./pages/Grading";
-import CheckByQuestion from "./pages/CheckByQuestion";
-import LiveClass from "./pages/LiveClass";
 import SharePage, { PendingShare } from "./pages/SharePage";
 import TeacherAssignments from "./pages/TeacherAssignments";
-import PageLibrary from "./pages/PageLibrary";
 import TeacherNotebooks from "./pages/TeacherNotebooks";
-import StudentNotebook, { StudentNotebookList } from "./pages/StudentNotebook";
+
+/*
+ * The screens behind a list — a notebook open, grading, Live, the library —
+ * load as their own files, so the app starts on the code for the lists alone.
+ * All of them are then fetched in the background once the first screen is up
+ * (see `warmScreens`), so opening one later doesn't wait on a download.
+ */
+const screens = {
+  NotebookEditor: () => import("./pages/NotebookEditor"),
+  Workspace: () => import("./pages/Workspace"),
+  Grading: () => import("./pages/Grading"),
+  CheckByQuestion: () => import("./pages/CheckByQuestion"),
+  AssignmentEditor: () => import("./pages/AssignmentEditor"),
+  LiveClass: () => import("./pages/LiveClass"),
+  UploadNotebook: () => import("./pages/UploadNotebook"),
+  PageLibrary: () => import("./pages/PageLibrary"),
+  StudentNotebook: () => import("./pages/StudentNotebook"),
+  Family: () => import("./pages/Family"),
+};
+const NotebookEditor = lazy(screens.NotebookEditor);
+const Workspace = lazy(screens.Workspace);
+const Grading = lazy(screens.Grading);
+const CheckByQuestion = lazy(screens.CheckByQuestion);
+const AssignmentEditor = lazy(screens.AssignmentEditor);
+const LiveClass = lazy(screens.LiveClass);
+const UploadNotebook = lazy(screens.UploadNotebook);
+const PageLibrary = lazy(screens.PageLibrary);
+const StudentNotebook = lazy(screens.StudentNotebook);
+const StudentNotebookList = lazy(() => screens.StudentNotebook().then((m) => ({ default: m.StudentNotebookList })));
+const FamilyHome = lazy(() => screens.Family().then((m) => ({ default: m.FamilyHome })));
+const FamilyChild = lazy(() => screens.Family().then((m) => ({ default: m.FamilyChild })));
+const FamilyNotebookView = lazy(() => screens.Family().then((m) => ({ default: m.FamilyNotebookView })));
+
+/** Fetch every screen's code once the first one has had the network to itself. */
+function useWarmScreens(signedIn: boolean) {
+  useEffect(() => {
+    if (!signedIn) return;
+    const t = setTimeout(() => {
+      for (const load of Object.values(screens)) void load().catch(() => { /* tried again when opened */ });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [signedIn]);
+}
 
 /**
  * A student who reaches `/assignments/:id` (e.g. a stale link, or a share) never
@@ -69,6 +103,8 @@ function AssignmentRoute() {
 
 export default function App() {
   const { user, isLoading, error } = useSession();
+  usePrefetchScreens(user?.role === "teacher" || user?.role === "student" ? user.role : undefined);
+  useWarmScreens(!!user && user.role !== "pending");
 
   if (isLoading) return <Spinner label="Starting Notesanity…" />;
   // A signed-in Google account can still be refused (wrong email domain), so the
@@ -92,6 +128,7 @@ export default function App() {
   // A family account sees its children and its settings, and nothing else.
   if (user.role === "guardian") {
     return (
+      <Suspense fallback={<Spinner />}>
       <Routes>
         <Route path="/family" element={<FamilyHome />} />
         <Route path="/family/:studentId" element={<FamilyChild />} />
@@ -100,6 +137,7 @@ export default function App() {
         <Route path="/share/:token" element={<SharePage />} />
         <Route path="*" element={<Navigate to="/family" replace />} />
       </Routes>
+      </Suspense>
     );
   }
 
@@ -108,6 +146,7 @@ export default function App() {
   return (
     <>
     <PendingShare role={user.role} />
+    <Suspense fallback={<Spinner />}>
     <Routes>
       <Route path="/" element={<Navigate to={home} replace />} />
       <Route path="/classes" element={<TeacherHome />} />
@@ -137,6 +176,7 @@ export default function App() {
       <Route path="/admin" element={<Suspense fallback={<Spinner label="Loading admin…" />}><Admin /></Suspense>} />
       <Route path="*" element={<Navigate to={home} replace />} />
     </Routes>
+    </Suspense>
     </>
   );
 }

@@ -33,6 +33,8 @@ export default function PageLibrary() {
   const [removing, setRemoving] = useState<LibraryPageRec | null>(null);
   /** The saved page being pushed into notebooks. */
   const [pushing, setPushing] = useState<LibraryPageRec | null>(null);
+  /** The saved page open at full size. */
+  const [viewing, setViewing] = useState<LibraryPageRec | null>(null);
   /** A document on its way in: picked, converted if it needs it, then its pages chosen. */
   const [importing, setImporting] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -142,8 +144,36 @@ export default function PageLibrary() {
       {pages.length > 0 && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {pages.map((p) => (
-            <Card key={p.id} className="flex flex-col items-center gap-2 p-3">
-              <PageThumb {...libraryPageSource(p)} width={120} />
+            <Card key={p.id} className="relative flex flex-col items-center gap-2 p-3">
+              {/* The page itself opens it larger — the first thing anyone tries. */}
+              <button
+                type="button"
+                onClick={() => setViewing(p)}
+                aria-label={`Look at ${p.title}`}
+                className="rounded transition-transform hover:-translate-y-0.5 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-pine"
+              >
+                <PageThumb {...libraryPageSource(p)} width={120} />
+              </button>
+              {renaming !== p.id && (
+                <Menu
+                  label={`More for ${p.title}`}
+                  className="absolute right-1.5 top-1.5"
+                  items={[
+                    {
+                      label: "Rename",
+                      icon: <Pencil className="h-5 w-5" strokeWidth={2.5} />,
+                      onClick: () => { setRenaming(p.id); setDraftTitle(p.title); },
+                    },
+                    {
+                      label: "Remove from library",
+                      icon: <Trash2 className="h-5 w-5" strokeWidth={2.5} />,
+                      danger: true,
+                      hint: "Notebooks you already added it to keep their copy",
+                      onClick: () => setRemoving(p),
+                    },
+                  ]}
+                />
+              )}
 
               {renaming === p.id ? (
                 <form
@@ -180,31 +210,14 @@ export default function PageLibrary() {
                     {p.title}
                   </div>
                   <div className="text-[14px] text-pine/55">{relativeTime(p.created_at)}</div>
-                  <div className="flex w-full items-center gap-1">
-                    <Button variant="primary" size="sm" className="min-w-0 flex-1" onClick={() => setPushing(p)} aria-label={`Add ${p.title} to notebooks`}>
-                      <Send className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
-                      {/* Two cards across a small phone leave no room for the long label. */}
-                      <span className="truncate min-[360px]:hidden">Add to…</span>
-                      <span className="hidden truncate min-[360px]:inline">Add to notebooks…</span>
-                    </Button>
-                    <Menu
-                      label={`More for ${p.title}`}
-                      items={[
-                        {
-                          label: "Rename",
-                          icon: <Pencil className="h-5 w-5" strokeWidth={2.5} />,
-                          onClick: () => { setRenaming(p.id); setDraftTitle(p.title); },
-                        },
-                        {
-                          label: "Remove from library",
-                          icon: <Trash2 className="h-5 w-5" strokeWidth={2.5} />,
-                          danger: true,
-                          hint: "Notebooks you already added it to keep their copy",
-                          onClick: () => setRemoving(p),
-                        },
-                      ]}
-                    />
-                  </div>
+                  {/* The card's full width, with "…" moved up to the corner,
+                      so the label is read rather than cut off. */}
+                  <Button variant="primary" size="sm" className="mt-auto w-full min-w-0" onClick={() => setPushing(p)} aria-label={`Add ${p.title} to notebooks`}>
+                    <Send className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
+                    {/* Two cards across a small phone leave no room for the long label. */}
+                    <span className="truncate min-[420px]:hidden">Add to…</span>
+                    <span className="hidden truncate min-[420px]:inline">Add to notebooks</span>
+                  </Button>
                 </>
               )}
             </Card>
@@ -229,6 +242,24 @@ export default function PageLibrary() {
             toast.success(`Added ${n} page${n === 1 ? "" : "s"} to your library`);
           }}
         />
+      )}
+      {viewing && (
+        <Modal onClose={() => setViewing(null)} title={viewing.title} className="sm:max-w-xl">
+          <div className="flex flex-col items-center gap-4">
+            <PageThumb
+              {...libraryPageSource(viewing)}
+              width={Math.min(480, window.innerWidth - 64)}
+              dpr={Math.min(2, window.devicePixelRatio || 1)}
+              className="border-pine/30"
+            />
+            <div className="flex w-full flex-wrap justify-end gap-2">
+              <Button variant="ghost" onClick={() => setViewing(null)}>Close</Button>
+              <Button variant="primary" onClick={() => { setPushing(viewing); setViewing(null); }}>
+                <Send className="h-4 w-4" strokeWidth={2.5} /> Add to notebooks
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
       {pushing && <PushToNotebooks entry={pushing} onClose={() => setPushing(null)} />}
       {removing && (
