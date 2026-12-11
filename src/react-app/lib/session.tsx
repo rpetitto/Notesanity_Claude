@@ -26,7 +26,9 @@ export interface Plan {
 
 interface MeResponse {
   user: Me | null;
-  org: { name: string; primaryDomain: string } | null;
+  org: { name: string; primaryDomain: string; subdomain: string | null } | null;
+  /** The origin this person should be on (their school's address or the main one); null to stay put. */
+  home: string | null;
   impersonating: Impersonating | null;
   plan: Plan | null;
 }
@@ -45,6 +47,7 @@ export function useSession() {
     org: q.data?.org ?? null,
     impersonating: q.data?.impersonating ?? null,
     plan: q.data?.plan ?? null,
+    home: q.data?.home ?? null,
     isLoading: q.isLoading,
     error: q.error as Error | null,
     refetch: q.refetch,
@@ -56,3 +59,23 @@ export function useSession() {
  * page and answered by our own endpoint — so only signing out is a href.
  */
 export const signOutHref = "/api/auth/leave";
+
+/**
+ * The district address a page was opened on, from /api/district. `subdomain`
+ * is set whenever the address has one, `district` only when a school owns it;
+ * `mainOrigin` is where Google, Clever and ClassLink sign-in happen.
+ */
+export interface DistrictInfo {
+  subdomain: string | null;
+  district: { name: string; subdomain: string; home: boolean; clever: boolean; classlink: boolean } | null;
+  mainOrigin: string | null;
+}
+
+export function useDistrict(slug?: string | null) {
+  return useQuery({
+    queryKey: ["district", slug ?? ""],
+    queryFn: () => api.get<DistrictInfo>(`/api/district${slug ? `?slug=${encodeURIComponent(slug)}` : ""}`),
+    staleTime: Infinity,
+    retry: false,
+  });
+}

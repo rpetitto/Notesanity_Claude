@@ -17,7 +17,8 @@ SHOTS=${SHOTS:-$STATE/shots}
 mkdir -p "$SHOTS"
 cd "$ROOT"
 
-npx wrangler dev --port "$PORT" --persist-to "$STATE/db" --var AI_STANDIN:1 --var AUTH_DEV_LINKS:1 --var SSO_STANDIN:1 > "$STATE/server.log" 2>&1 &
+# District addresses are tested against a made-up base domain (subdomains suite).
+npx wrangler dev --port "$PORT" --persist-to "$STATE/db" --var AI_STANDIN:1 --var AUTH_DEV_LINKS:1 --var SSO_STANDIN:1 --var BASE_DOMAIN:notesanity.test > "$STATE/server.log" 2>&1 &
 SERVER=$!
 cleanup() { kill "$SERVER" 2>/dev/null; pkill -f "workerd.*$PORT" 2>/dev/null; case "$STATE" in /tmp/notesanity-e2e-*) rm -rf -- "$STATE" ;; esac; }
 trap cleanup EXIT
@@ -38,6 +39,7 @@ case "$SUITE" in
   backfill)    node tests/e2e/backfill.mjs "$URL" "$PDF" "$SHOTS" ;;
   assignment-save) node tests/e2e/assignment-save.mjs "$URL" "$PDF" "$SHOTS" ;;
   archived-notebooks) node tests/e2e/archived-notebooks.mjs "$URL" "$PDF" "$SHOTS" ;;
+  subdomains)  node tests/e2e/subdomains.mjs "$URL" "$STATE" "$SHOTS" ;;   # server needs BASE_DOMAIN, see below
   zoom-default) node tests/e2e/zoom-default.mjs "$URL" "$PDF" "$SHOTS" ;;
   perf)        node tests/e2e/perf.mjs "$URL" "${PERF_PDF:-$PDF}" "${PERF_OUT:-$SHOTS}" ;;   # timings, not a test
   demo)        node scripts/record-demo.mjs "$URL" public/media ;;   # the landing page's recording, not a test

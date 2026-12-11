@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useSession } from "./lib/session";
+import { useDistrict, useSession } from "./lib/session";
 import { Spinner, ErrorNote } from "./components/Shell";
 import { api } from "./lib/api";
 import { usePrefetchScreens } from "./lib/prefetch";
@@ -101,12 +101,36 @@ function AssignmentRoute() {
   return probe.data && probe.data.isTeacher === false ? <StudentAssignmentRedirect /> : <Grading />;
 }
 
+/**
+ * Keep everyone on the right address. A signed-in person whose school works on
+ * its own address (woodward.notesanity.com) is moved there, and everyone else
+ * is moved to the main one; a signed-out visitor on a name no school owns goes
+ * to the main site. The session cookie covers every address, so moving never
+ * signs anyone out. Returns true while a move is under way.
+ */
+function useRightAddress(signedIn: boolean, home: string | null, loading: boolean): boolean {
+  const district = useDistrict();
+  let target: string | null = null;
+  if (!loading) {
+    if (signedIn && home && home !== window.location.origin) target = home;
+    else if (!signedIn && district.data?.subdomain && !district.data.district && district.data.mainOrigin) {
+      target = district.data.mainOrigin;
+    }
+  }
+  useEffect(() => {
+    if (target) window.location.replace(target + window.location.pathname + window.location.search + window.location.hash);
+  }, [target]);
+  return !!target;
+}
+
 export default function App() {
-  const { user, isLoading, error } = useSession();
+  const session = useSession();
+  const { user, isLoading, error } = session;
+  const moving = useRightAddress(!!user, session.home, isLoading);
   usePrefetchScreens(user?.role === "teacher" || user?.role === "student" ? user.role : undefined);
   useWarmScreens(!!user && user.role !== "pending");
 
-  if (isLoading) return <Spinner label="Starting Notesanity…" />;
+  if (isLoading || moving) return <Spinner label="Starting Notesanity…" />;
   // A signed-in Google account can still be refused (wrong email domain), so the
   // reason has to reach the landing page — otherwise sign-in silently loops.
   if (!user) {

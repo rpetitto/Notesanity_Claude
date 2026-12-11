@@ -4,7 +4,22 @@ import { billingConfigured } from "../platform/billing";
 import { BETA_FREE, PLANS } from "../../shared/plans.mjs";
 import { checkSchoolDomains, currentUser, handler, now, requireUser, HttpError, activeImpersonation, orgForDomain, uid } from "../lib/session";
 import { linkGuardian, requireCode } from "../lib/family";
+import { baseDomain, baseOrigin, districtOrigin, slugFromHost } from "../lib/subdomain";
+import { widenSessionCookie } from "./auth";
 import { planForUser, notebooksUsedStatement, quotaFrom, departmentFor, requirePlan } from "../lib/plans";
+
+/**
+ * The address this person should be using, as an origin: their school's own
+ * when the school works there (`subdomain_home`), the main one otherwise.
+ * Null off the real domain (localhost, workers.dev), where nobody is moved.
+ * A superadmin's own account always works on the main address.
+ */
+function homeFor(c: any, user: { is_superadmin?: number; impersonated_by?: string | null }, org: any): string | null {
+  if (org?.subdomain && org.subdomain_home && (!user.is_superadmin || user.impersonated_by)) {
+    return districtOrigin(c, org.subdomain);
+  }
+  return baseOrigin(c);
+}
 
 /** Who am I? Returns null (200) when signed out so the client can show the landing page. */
 app.get("/api/me", handler(async (c) => {
@@ -34,6 +49,10 @@ app.get("/api/me", handler(async (c) => {
   const customer = customerRes.results?.[0] ?? null;
   const org = (orgRes.results?.[0] ?? null) as any;
   const tours = { results: (toursRes.results ?? []) as { tour: string }[] };
+  // Someone whose school has an address may still hold a cookie from before
+  // there were addresses, good only on the main one; widen it so the move to
+  // their school's address doesn't sign them out.
+  if (org?.subdomain && !slugFromHost(new URL(c.req.url).hostname)) await widenSessionCookie(c);
   const department = user.is_admin ? await departmentFor(user.org_id) : null;
   const seatsUsed = department
     ? (await db.prepare(`SELECT COUNT(*) AS n FROM plan_seats WHERE subscription_id = ?`)
@@ -60,7 +79,8 @@ app.get("/api/me", handler(async (c) => {
       // A teacher can be a parent too; this is what puts "My children" in their menu.
       childCount: (kidsRes.results?.[0] as { n: number } | undefined)?.n ?? 0,
     },
-    org: org ? { name: org.name, primaryDomain: org.primary_domain } : null,
+    org: org ? { name: org.name, primaryDomain: org.primary_domain, subdomain: org.subdomain || null } : null,
+    home: homeFor(c, user, org),
     impersonating,
     plan: {
       tier: plan.tier,
@@ -178,6 +198,8 @@ app.get("/api/org", handler(async (c) => {
     cleverDistrictId: user.is_admin ? org.clever_district_id ?? "" : undefined,
     classlinkTenantId: user.is_admin ? org.classlink_tenant_id ?? "" : undefined,
     solo: !!org.solo,
+    // The school's own address, e.g. woodward.notesanity.com; set by us, not here.
+    address: org.subdomain ? `${org.subdomain}.${baseDomain()}` : null,
   });
 }));
 

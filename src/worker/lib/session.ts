@@ -1,6 +1,7 @@
 import { auth, currentScope, db } from "../platform";
 import { allowed, type Budget } from "../platform/ratelimit";
 import type { Context } from "hono";
+import { assignSubdomain, cookieValues, setSiteCookie } from "./subdomain";
 
 export const uid = () => crypto.randomUUID();
 
@@ -199,21 +200,11 @@ export const IMPERSONATE_COOKIE = "notesanity_impersonate";
 export const IMPERSONATE_MINUTES = 30;
 
 export function setImpersonateCookie(c: Context, id: string) {
-  const secure = new URL(c.req.url).protocol === "https:";
-  c.header(
-    "Set-Cookie",
-    `${IMPERSONATE_COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${IMPERSONATE_MINUTES * 60}${secure ? "; Secure" : ""}`,
-    { append: true },
-  );
+  setSiteCookie(c, IMPERSONATE_COOKIE, id, IMPERSONATE_MINUTES * 60);
 }
 
 export function clearImpersonateCookie(c: Context) {
-  const secure = new URL(c.req.url).protocol === "https:";
-  c.header(
-    "Set-Cookie",
-    `${IMPERSONATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`,
-    { append: true },
-  );
+  setSiteCookie(c, IMPERSONATE_COOKIE, "", 0);
 }
 
 export interface ImpersonationInfo {
@@ -232,9 +223,9 @@ export interface ImpersonationInfo {
  * row that's the actual source of truth (and the audit trail).
  */
 export async function activeImpersonation(c: Context): Promise<ImpersonationInfo | null> {
-  const raw = c.req.header("Cookie") ?? "";
-  const match = raw.match(new RegExp(`(?:^|;\\s*)${IMPERSONATE_COOKIE}=([^;]+)`));
-  if (!match) return null;
+  const all = cookieValues(c, IMPERSONATE_COOKIE);
+  const match = [null, all[all.length - 1]] as const;
+  if (!match[1]) return null;
   const row = await db
     .prepare(`SELECT * FROM impersonation_sessions WHERE id = ?`)
     .bind(match[1])
@@ -331,6 +322,7 @@ async function resolveUser(c: Context): Promise<AppUser | null> {
       )
       .bind(orgId, domain, domain, now())
       .run();
+    await assignSubdomain(orgId);
     const userId = uid();
     await db
       .prepare(

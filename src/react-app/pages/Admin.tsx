@@ -60,10 +60,12 @@ const TABLES: TableSpec[] = [
     key: "orgs",
     label: "Schools",
     endpoint: "orgs",
-    hint: "Sign-in sends a new address to the school whose domain it's on. Changing a primary domain moves nobody who already has an account.",
+    hint: "Sign-in sends a new address to the school whose domain it's on. Changing a primary domain moves nobody who already has an account. A new school gets its address from its domain. \"Works there\" keeps signed-in people on that address — tick it only after adding the address to the Google Cloud console's JavaScript origins, or Classroom and Drive won't work there.",
     columns: [
       { id: "name", title: "School", width: 200, editable: true },
       { id: "primary_domain", title: "Primary domain", width: 190, editable: true },
+      { id: "subdomain", title: "Address (.notesanity.com)", width: 190, editable: true },
+      { id: "subdomain_home", title: "Works there", width: 110, kind: "boolean", editable: true },
       { id: "teacher_domains", title: "Teacher domains", width: 200, editable: true },
       { id: "student_domains", title: "Student domains", width: 200, editable: true },
       { id: "users", title: "People", width: 90, kind: "number" },
@@ -777,6 +779,8 @@ interface OrgResponse {
   cleverDistrictId?: string;
   classlinkTenantId?: string;
   solo?: boolean;
+  /** The school's own address, e.g. woodward.notesanity.com. */
+  address?: string | null;
 }
 
 interface FamilyLink {
@@ -917,6 +921,15 @@ function OrgSettings() {
           {[data?.primaryDomain, data?.teacherDomains, data?.studentDomains].filter(Boolean).join(", ")}
         </span>
       </p>
+      {data?.address && (
+        <p className="mt-2 text-[16px] text-pine/70">
+          Your school's own sign-in page:{" "}
+          <a href={`https://${data.address}`} className="font-display font-bold text-pine underline underline-offset-2">
+            {data.address}
+          </a>{" "}
+          — share it with staff, students and families.
+        </p>
+      )}
 
       <div className="mt-4 space-y-3">
         <div>

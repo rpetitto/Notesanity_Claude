@@ -12,6 +12,7 @@
 
 import { migrate, db } from "./platform";
 import { inkKey, parseShape, writeInk } from "./lib/ink";
+import { assignSubdomain } from "./lib/subdomain";
 
 /**
  * Platform owners. Seeded by address so the role exists before they do, and
@@ -1332,4 +1333,23 @@ migrate("043_excused", async () => {
   if (!(cols.results ?? []).some((c) => c.name === "excused")) {
     await db.prepare(`ALTER TABLE submissions ADD COLUMN excused INTEGER NOT NULL DEFAULT 0`).run();
   }
+});
+
+/**
+ * District addresses (woodward.notesanity.com) — see lib/subdomain.ts.
+ * `subdomain` is the name, empty for none; `subdomain_home` says whether a
+ * signed-in person works there or on the main address. Every school that
+ * already exists gets a name from its email domain here, so turning the
+ * feature on needs no data entry. Personal spaces get none.
+ */
+migrate("044_subdomains", async () => {
+  const cols = await db.prepare(`PRAGMA table_info(orgs)`).all<{ name: string }>();
+  const has = (n: string) => (cols.results ?? []).some((c) => c.name === n);
+  if (!has("subdomain")) await db.prepare(`ALTER TABLE orgs ADD COLUMN subdomain TEXT NOT NULL DEFAULT ''`).run();
+  if (!has("subdomain_home")) await db.prepare(`ALTER TABLE orgs ADD COLUMN subdomain_home INTEGER NOT NULL DEFAULT 0`).run();
+  await db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_orgs_subdomain ON orgs(subdomain) WHERE subdomain <> ''`).run();
+  const schools = await db
+    .prepare(`SELECT id FROM orgs WHERE subdomain = '' AND solo = 0 AND primary_domain NOT LIKE 'unset:%' ORDER BY created_at`)
+    .all<{ id: string }>();
+  for (const s of schools.results ?? []) await assignSubdomain(s.id);
 });

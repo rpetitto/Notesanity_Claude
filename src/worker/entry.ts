@@ -8,8 +8,9 @@
  * migrated before anything queries it, and answer scheduled invocations.
  */
 
-import { app, runInScope, runMigrations, runScheduled, type Bindings, type RequestScope } from "./platform";
+import { app, db, runInScope, runMigrations, runScheduled, type Bindings, type RequestScope } from "./platform";
 import "./index";
+import { slugFromHost } from "./lib/subdomain";
 
 /**
  * What `/` should be.
@@ -55,6 +56,27 @@ export default {
     // The root is the only path both sides want. Everything else is already
     // unambiguous: marketing pages exist as files, app routes don't and fall
     // through to the SPA shell.
+    const scope: RequestScope = { env, ctx, db: databaseFor(env, request) };
+
+    // A district's own address (woodward.notesanity.com): its front door is
+    // the sign-in page with the school's name on it, never the marketing
+    // page — and a name no school has goes to the main site rather than
+    // showing an empty sign-in for a district that doesn't exist.
+    if (url.pathname === "/" && request.method === "GET") {
+      const known = await runInScope(scope, async () => {
+        const slug = slugFromHost(url.hostname);
+        if (!slug) return null;
+        await runMigrations();
+        return !!(await db.prepare(`SELECT 1 AS yes FROM orgs WHERE subdomain = ?`).bind(slug).first());
+      });
+      if (known === false) {
+        return Response.redirect(`${url.protocol}//${String((env as Record<string, unknown>).BASE_DOMAIN || "notesanity.com")}${url.port ? `:${url.port}` : ""}/`, 302);
+      }
+      if (known === true) {
+        return (env as unknown as { ASSETS: { fetch(r: Request): Promise<Response> } }).ASSETS.fetch(request);
+      }
+    }
+
     if (url.pathname === "/" && request.method === "GET") {
       // `?signin=1` is how the marketing pages link to the app's sign-in, so it
       // has to reach the app even for a visitor with no session.
@@ -73,7 +95,6 @@ export default {
         : asset(env, request, "/landing");
     }
 
-    const scope: RequestScope = { env, ctx, db: databaseFor(env, request) };
     return runInScope(scope, async () => {
       await runMigrations();
       const response = await app.fetch(request, env, ctx);

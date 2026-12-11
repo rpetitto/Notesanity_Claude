@@ -18,7 +18,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Mail, KeyRound, ArrowRight, Check, PenSquare, GraduationCap, Users, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { signOutHref } from "../lib/session";
+import { signOutHref, useDistrict } from "../lib/session";
 import { hasGoogleClientId, mountGoogleButton, requestGoogleIdToken } from "../lib/google";
 import { Logo } from "../components/Shell";
 import { Button, Input, Label } from "../components/ui";
@@ -42,6 +42,9 @@ export default function Landing({ error }: { error?: Error | null }) {
   const codeInUrl = params.get("code") ?? "";
   const [door, setDoorState] = useState<Door | null>(() => {
     if (codeInUrl || window.location.pathname.startsWith("/family")) return "family";
+    // Sent over from a district's own address, which already asked.
+    const asked = params.get("door");
+    if (asked === "teacher" || asked === "student" || asked === "family") return asked;
     // A colleague's notebook link is for a teacher.
     if (window.location.pathname.startsWith("/share/")) return "teacher";
     try { const d = localStorage.getItem(DOOR_KEY); return d === "teacher" || d === "student" || d === "family" ? d : null; } catch { return null; }
@@ -71,6 +74,23 @@ export default function Landing({ error }: { error?: Error | null }) {
   // Google's button calls back long after it was mounted; this keeps its answer current.
   const intentRef = useRef(intent);
   intentRef.current = intent;
+
+  /**
+   * A district's own address (woodward.notesanity.com), or the main address
+   * signing in on one's behalf (?district=woodward). Google, Clever and
+   * ClassLink only accept sign-ins on the main address, so on a district's
+   * address those buttons take you there, carrying who you said you are.
+   */
+  const districtQ = useDistrict(params.get("district"));
+  const district = districtQ.data?.district ?? null;
+  const onDistrictAddress = !!districtQ.data?.subdomain;
+  const mainOrigin = districtQ.data?.mainOrigin ?? null;
+  const viaMain = (path: string, extra: Record<string, string> = {}) => {
+    if (!onDistrictAddress || !mainOrigin) return null;
+    const q = new URLSearchParams({ signin: "1", ...(district ? { district: district.subdomain } : {}), ...(door ? { door } : {}), ...extra });
+    return path === "/" ? `${mainOrigin}/?${q}` : `${mainOrigin}${path}${path.includes("?") ? "&" : "?"}${q}`;
+  };
+  const googleElsewhere = viaMain("/", door === "student" && classCode.trim() ? { classCode: classCode.trim() } : {});
 
   const [googleBusy, setGoogleBusy] = useState(false);
 
@@ -135,8 +155,9 @@ export default function Landing({ error }: { error?: Error | null }) {
       // through the prompt path, which is the honest fallback.
       .catch(() => {});
     return () => { dead = true; teardown?.(); setGoogleMounted(false); };
-    // Mounted again whenever the door changes, because the button only exists once one is chosen.
-  }, [door]);
+    // Mounted again whenever the door changes, because the button only exists once one is chosen —
+    // and once we know whether this is a district's address, where it doesn't exist at all.
+  }, [door, googleElsewhere]);
   const [register, setRegister] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -144,6 +165,7 @@ export default function Landing({ error }: { error?: Error | null }) {
   const [linkSent, setLinkSent] = useState(false);
 
   const blocked = Boolean(error);
+
   const linkProblem = params.get("auth_error");
 
   const sendLink = useMutation({
@@ -164,17 +186,21 @@ export default function Landing({ error }: { error?: Error | null }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-oat">
-      <SiteHeader />
+      <SiteHeader home={onDistrictAddress && mainOrigin ? `${mainOrigin}/` : "/"} />
       <main id="main" className="flex-1 px-3 py-5 sm:px-5 sm:py-10">
         <div className="signin-sheet mx-auto max-w-[1100px]">
           <div className="signin-holes" aria-hidden><i /><i /><i /></div>
           <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-12">
             <div className="min-w-0">
               <p className="mb-2 font-display text-[14px] tracking-[0.06em] text-pine/65 uppercase sm:text-[16px]">
-                Sign in or start free
+                {district ? `${district.name} · Sign in` : "Sign in or start free"}
               </p>
-              <h1 className="mb-0 text-[clamp(30px,8vw,40px)] leading-[1.05] tracking-[-0.02em] lg:mb-5 lg:text-[clamp(40px,4.6vw,54px)]">
-                Pick up right where <span className="signin-hl">you left off.</span>
+              <h1 className={cn("mb-0 text-[clamp(30px,8vw,40px)] leading-[1.05] tracking-[-0.02em] [overflow-wrap:anywhere] lg:mb-5", district ? "lg:text-[clamp(36px,3.6vw,46px)]" : "lg:text-[clamp(40px,4.6vw,54px)]")}>
+                {district ? (
+                  <>Welcome to Notesanity at <span className="signin-hl">{district.name}.</span></>
+                ) : (
+                  <>Pick up right where <span className="signin-hl">you left off.</span></>
+                )}
               </h1>
               <p className="hidden max-w-[44ch] text-[19px] leading-relaxed text-pine/75 lg:block">
                 Stop passing out paper and chasing it down later. One push gets it to your whole class, you can
@@ -435,6 +461,19 @@ export default function Landing({ error }: { error?: Error | null }) {
                   so the brand survives the reliability fix. Where Google's
                   script can't load at all, the overlay never appears and the
                   button underneath is a working fallback on its own. */}
+              {googleElsewhere ? (
+                <a
+                  href={googleElsewhere}
+                  className={cn(
+                    "flex min-h-[52px] w-full items-center justify-center gap-3 rounded-full border-[3px] border-pine no-underline",
+                    "bg-white font-display text-[17px] text-pine shadow-[4px_4px_0_0_var(--color-pine)]",
+                    "transition-[transform,box-shadow] hover:bg-oat active:translate-x-[3px] active:translate-y-[3px] active:shadow-none",
+                  )}
+                >
+                  <GoogleG />
+                  Continue with Google
+                </a>
+              ) : (
               <div className="relative">
                 <button
                   type="button"
@@ -459,14 +498,15 @@ export default function Landing({ error }: { error?: Error | null }) {
                   )}
                 />
               </div>
-              <DistrictSignIn door={door} classCode={classCode} />
+              )}
+              <DistrictSignIn door={door} classCode={classCode} origin={onDistrictAddress ? mainOrigin : null} />
             </>
           )}
         </div>
             </div>
           </div>
         </div>
-        <SiteFootnote />
+        <SiteFootnote home={onDistrictAddress && mainOrigin ? `${mainOrigin}/` : "/"} />
       </main>
     </div>
   );
@@ -484,11 +524,11 @@ const NAV = [
  * and the button both go back to the landing page (signed out, "/" is the
  * static landing page; see entry.ts).
  */
-function SiteHeader() {
+function SiteHeader({ home }: { home: string }) {
   return (
     <header className="sticky top-0 z-30 border-b-2 border-pine/14 bg-oat/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-[1060px] items-center gap-4 px-4 sm:px-5">
-        <a href="/" className="flex shrink-0 items-center gap-2.5 text-pine no-underline" aria-label="Notesanity home">
+        <a href={home} className="flex shrink-0 items-center gap-2.5 text-pine no-underline" aria-label="Notesanity home">
           <Logo size={30} />
           <span className="font-display text-[22px] font-bold">Notesanity</span>
         </a>
@@ -500,7 +540,7 @@ function SiteHeader() {
           ))}
         </nav>
         <a
-          href="/"
+          href={home}
           className="ml-auto inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border-[3px] border-pine bg-white px-4 font-display text-[16px] font-bold text-pine no-underline shadow-[3px_3px_0_0_var(--color-pine)] transition-[transform,box-shadow] hover:bg-oat active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.75} />
@@ -511,11 +551,11 @@ function SiteHeader() {
   );
 }
 
-function SiteFootnote() {
+function SiteFootnote({ home }: { home: string }) {
   const link = "text-pine/70 underline-offset-2 hover:text-pine hover:underline";
   return (
     <nav aria-label="More" className="mx-auto mt-6 mb-2 flex max-w-[1100px] flex-wrap items-center justify-center gap-x-4 gap-y-0 text-[15px]">
-      <a href="/" className={cn(link, "inline-flex min-h-[44px] items-center gap-1 font-display font-bold text-pine")}>
+      <a href={home} className={cn(link, "inline-flex min-h-[44px] items-center gap-1 font-display font-bold text-pine")}>
         <ArrowLeft className="h-4 w-4" strokeWidth={2.75} /> Back to notesanity.com
       </a>
       <a href="/help" className={cn(link, "inline-flex min-h-[44px] items-center")}>Help</a>
@@ -536,7 +576,7 @@ const SSO_PROBLEMS: Record<string, string> = {
 };
 
 /** Sign in through a district's Clever or ClassLink, when this school uses one. */
-function DistrictSignIn({ door, classCode }: { door: Door; classCode: string }) {
+function DistrictSignIn({ door, classCode, origin }: { door: Door; classCode: string; origin: string | null }) {
   const config = useQuery({
     queryKey: ["sso-config"],
     queryFn: () => api.get<{ clever: boolean; classlink: boolean }>("/api/auth/sso/config"),
@@ -546,7 +586,9 @@ function DistrictSignIn({ door, classCode }: { door: Door; classCode: string }) 
   const href = (provider: string) => {
     const q = new URLSearchParams({ door });
     if (classCode.trim()) q.set("classCode", classCode.trim());
-    return `/api/auth/sso/${provider}/start?${q}`;
+    // On a district's own address the provider only knows the main address's
+    // return path, so the whole sign-in starts and finishes there.
+    return `${origin ?? ""}/api/auth/sso/${provider}/start?${q}`;
   };
   const cls = cn(
     "flex min-h-[52px] w-full items-center justify-center gap-3 rounded-full border-[3px] border-pine",

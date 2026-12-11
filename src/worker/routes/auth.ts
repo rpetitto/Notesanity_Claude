@@ -21,6 +21,7 @@ import type { Context } from "hono";
 import { HttpError, PUBLIC_MAIL_DOMAINS, clearImpersonateCookie, handler, noOrgsYet, now, orgForDomain, roleForDomain, setLocalSessionResolver, throttle, uid } from "../lib/session";
 import { NO_CODE_MESSAGE, linkGuardian, lookupCode, requireCode } from "../lib/family";
 import { joinClass } from "./classes";
+import { assignSubdomain, cookieDomain, cookieValues, setSiteCookie } from "../lib/subdomain";
 
 const SESSION_COOKIE = "notesanity_session";
 const SESSION_DAYS = 30;
@@ -77,21 +78,27 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 function setSessionCookie(c: Context, id: string, maxAgeSeconds: number) {
-  const secure = new URL(c.req.url).protocol === "https:";
-  c.header(
-    "Set-Cookie",
-    `${SESSION_COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? "; Secure" : ""}`,
-    { append: true },
-  );
+  setSiteCookie(c, SESSION_COOKIE, id, maxAgeSeconds);
 }
 
 function clearSessionCookie(c: Context) {
-  const secure = new URL(c.req.url).protocol === "https:";
-  c.header(
-    "Set-Cookie",
-    `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`,
-    { append: true },
-  );
+  setSiteCookie(c, SESSION_COOKIE, "", 0);
+}
+
+/**
+ * Re-issue the session cookie for the whole domain. Sessions from before
+ * district addresses were host-only to notesanity.com; /api/me calls this on
+ * the main address for anyone whose school has an address, so they're signed
+ * in there too without signing in again.
+ */
+export async function widenSessionCookie(c: Context) {
+  if (!cookieDomain(c)) return;
+  const id = sessionCookie(c);
+  if (!id) return;
+  const row = await db.prepare(`SELECT expires_at FROM sessions WHERE id = ?`).bind(id).first<{ expires_at: string }>();
+  if (!row) return;
+  const left = Math.floor((new Date(row.expires_at).getTime() - Date.now()) / 1000);
+  if (left > 0) setSessionCookie(c, id, left);
 }
 
 export async function startSession(c: Context, userId: string, opts: { reset?: boolean } = {}) {
@@ -109,9 +116,8 @@ export async function startSession(c: Context, userId: string, opts: { reset?: b
 
 /** Resolve a local session cookie to a user id, pruning it once expired. */
 export async function localSessionUserId(c: Context): Promise<string | null> {
-  const raw = c.req.header("Cookie") ?? "";
-  const match = raw.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`));
-  if (!match) return null;
+  const match = [null, sessionCookie(c)] as const;
+  if (!match[1]) return null;
   const row = await db
     .prepare(`SELECT user_id, expires_at FROM sessions WHERE id = ?`)
     .bind(match[1])
@@ -131,9 +137,8 @@ export async function localSessionUserId(c: Context): Promise<string | null> {
  * the app to save a round trip.
  */
 async function localSessionUser(c: Context) {
-  const raw = c.req.header("Cookie") ?? "";
-  const match = raw.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`));
-  if (!match) return null;
+  const match = [null, sessionCookie(c)] as const;
+  if (!match[1]) return null;
   const row = await db
     .prepare(`SELECT u.*, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`)
     .bind(match[1])
@@ -191,6 +196,7 @@ async function resolveOrgFor(email: string): Promise<{ orgId: string; role: stri
       )
       .bind(orgId, personal ? "My school" : domain, personal ? `unset:${orgId}` : domain, now())
       .run();
+    await assignSubdomain(orgId);
     return { orgId, role: "teacher", isAdmin: 1 };
   }
 
@@ -667,9 +673,14 @@ app.get("/api/auth/magic/callback", handler(async (c) => {
 
 // ---------------------------------------------------------------- session
 
+/**
+ * The session id this request carries. While an old host-only cookie lingers
+ * beside a newer domain-wide one the browser sends both, oldest first, so the
+ * newest (last) is the one that counts.
+ */
 function sessionCookie(c: Context): string {
-  const raw = c.req.header("Cookie") ?? "";
-  return raw.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`))?.[1] ?? "";
+  const all = cookieValues(c, SESSION_COOKIE);
+  return all[all.length - 1] ?? "";
 }
 
 /**
@@ -677,17 +688,14 @@ function sessionCookie(c: Context): string {
  * showing someone else's account for the rest of its half hour.
  */
 async function endImpersonation(c: Context) {
-  const raw = c.req.header("Cookie") ?? "";
-  const id = raw.match(/(?:^|;\s*)notesanity_impersonate=([^;]+)/)?.[1];
-  if (!id) return;
-  await db.prepare(`UPDATE impersonation_sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL`).bind(now(), id).run();
+  const ids = cookieValues(c, "notesanity_impersonate");
+  if (!ids.length) return;
+  for (const id of ids) await db.prepare(`UPDATE impersonation_sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL`).bind(now(), id).run();
   clearImpersonateCookie(c);
 }
 
 app.post("/api/auth/signout", handler(async (c) => {
-  const raw = c.req.header("Cookie") ?? "";
-  const match = raw.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`));
-  if (match) await db.prepare(`DELETE FROM sessions WHERE id = ?`).bind(match[1]).run();
+  for (const id of cookieValues(c, SESSION_COOKIE)) await db.prepare(`DELETE FROM sessions WHERE id = ?`).bind(id).run();
   await endImpersonation(c);
   clearSessionCookie(c);
   return c.json({ ok: true });
@@ -703,9 +711,7 @@ app.post("/api/auth/signout", handler(async (c) => {
  * and became a redirect to a POST-only route, which is a 404 to a browser.
  */
 app.get("/api/auth/leave", handler(async (c) => {
-  const raw = c.req.header("Cookie") ?? "";
-  const match = raw.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`));
-  if (match) await db.prepare(`DELETE FROM sessions WHERE id = ?`).bind(match[1]).run();
+  for (const id of cookieValues(c, SESSION_COOKIE)) await db.prepare(`DELETE FROM sessions WHERE id = ?`).bind(id).run();
   await endImpersonation(c);
   clearSessionCookie(c);
   return c.redirect("/", 302);

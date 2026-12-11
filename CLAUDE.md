@@ -106,6 +106,16 @@ names.
   `assignments.ts`); every student and family route names its columns, so never
   `SELECT *` from `fields` into a response. Marks overruling the key live in
   `answer_marks`, per assignment. The `answers` suite checks both.
+- **District addresses (woodward.notesanity.com) are one column.** Cloudflare
+  sends every `*.notesanity.com` to this Worker (a wildcard AAAA record and a
+  `*.notesanity.com/*` route, made once in the dashboard/API, not in
+  `wrangler.jsonc`); `orgs.subdomain` names the school, set automatically from
+  its email domain. Google, Clever and ClassLink only accept sign-ins on the
+  main address, so on a district address those buttons go there, and the
+  session cookie is set for the whole domain (`setSiteCookie`). People work on
+  the main address unless the school's `subdomain_home` is on — Classroom and
+  Drive run in the browser and need the exact origin in the Google console.
+  See `lib/subdomain.ts`; `tests/e2e/run.sh subdomains` checks it.
 - **`/api/status` really probes.** Keep it that way — a status page that reports
   a value someone set by hand is worse than none.
 

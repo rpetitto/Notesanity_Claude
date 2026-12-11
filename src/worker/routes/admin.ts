@@ -23,6 +23,7 @@ import { page } from "../lib/paging";
 import { guideMasterId } from "./templates";
 import { PLANS, type PlanKey } from "../../shared/plans.mjs";
 import { PUBLIC_MAIL_DOMAINS, checkSchoolDomains } from "../lib/session";
+import { assignSubdomain, subdomainProblem } from "../lib/subdomain";
 import { TRASH_DAYS, purgeExpired, restore, trashNotebook, trashOrg, trashUser } from "../lib/trash";
 
 export async function requireSuperadmin(c: any) {
@@ -37,7 +38,7 @@ export async function requireSuperadmin(c: any) {
 
 /** Fields a superadmin may change, per table. Anything not listed is read-only. */
 const EDITABLE: Record<string, { table: string; columns: string[] }> = {
-  orgs: { table: "orgs", columns: ["name", "primary_domain", "teacher_domains", "student_domains"] },
+  orgs: { table: "orgs", columns: ["name", "primary_domain", "teacher_domains", "student_domains", "subdomain", "subdomain_home"] },
   users: { table: "users", columns: ["name", "role", "is_admin", "is_superadmin"] },
   notebooks: { table: "notebooks", columns: ["title", "status"] },
   assignments: { table: "assignments", columns: ["title", "due_at", "status", "points_max"] },
@@ -71,7 +72,7 @@ app.get("/api/admin/overview", handler(async (c) => {
 app.get("/api/admin/orgs", handler(async (c) => {
   await requireSuperadmin(c);
   return page(c, {
-    select: `o.id, o.name, o.primary_domain, o.teacher_domains, o.student_domains, o.created_at,
+    select: `o.id, o.name, o.primary_domain, o.subdomain, o.subdomain_home, o.teacher_domains, o.student_domains, o.created_at,
              (SELECT COUNT(*) FROM users u WHERE u.org_id = o.id) AS users,
              (SELECT COUNT(*) FROM classes c2 WHERE c2.org_id = o.id) AS classes,
              (SELECT s.plan FROM subscriptions s
@@ -81,7 +82,7 @@ app.get("/api/admin/orgs", handler(async (c) => {
                ORDER BY CASE s.plan WHEN 'school' THEN 0 ELSE 1 END LIMIT 1) AS plan`,
     selectParams: [now()],
     from: `orgs o`,
-    searchable: ["o.name", "o.primary_domain"],
+    searchable: ["o.name", "o.primary_domain", "o.subdomain"],
     order: `o.created_at DESC`,
   });
 }));
@@ -175,7 +176,9 @@ app.post("/api/admin/orgs", handler(async (c) => {
     )
     .bind(id, name, domain, teacherDomains, studentDomains, now())
     .run();
-  return c.json({ id });
+  // Its own address comes with it — woodward.edu gets woodward.notesanity.com.
+  const subdomain = await assignSubdomain(id);
+  return c.json({ id, subdomain });
 }));
 
 app.get("/api/admin/users", handler(async (c) => {
@@ -381,6 +384,19 @@ app.patch("/api/admin/:kind/:id", handler(async (c) => {
     value = domain;
   }
 
+  // A school's address: a usable name nobody else has, or empty for none.
+  if (kind === "orgs" && body.column === "subdomain") {
+    const slug = String(value ?? "").trim().toLowerCase();
+    if (slug) {
+      const problem = subdomainProblem(slug);
+      if (problem) throw new HttpError(400, problem);
+      const taken = await db.prepare(`SELECT name FROM orgs WHERE subdomain = ? AND id <> ?`).bind(slug, id).first<{ name: string }>();
+      if (taken) throw new HttpError(409, `${taken.name} already uses ${slug}.`);
+    }
+    value = slug;
+  }
+  if (kind === "orgs" && body.column === "subdomain_home") value = value ? 1 : 0;
+
   // The lists decide where sign-ups land too: real domains, nobody else's.
   if (kind === "orgs" && (body.column === "teacher_domains" || body.column === "student_domains")) {
     const org = await db.prepare(`SELECT * FROM orgs WHERE id = ?`).bind(id).first<any>();
@@ -395,6 +411,8 @@ app.patch("/api/admin/:kind/:id", handler(async (c) => {
     .prepare(`UPDATE ${spec.table} SET ${body.column} = ? WHERE id = ?`)
     .bind(value, id)
     .run();
+
+  if (kind === "orgs" && body.column === "primary_domain") await assignSubdomain(id);
 
   if (spec.table === "notebooks" || spec.table === "assignments") {
     await db.prepare(`UPDATE ${spec.table} SET updated_at = ? WHERE id = ?`).bind(now(), id).run();
