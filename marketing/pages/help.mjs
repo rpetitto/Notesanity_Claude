@@ -1,4 +1,5 @@
 import { layout } from "../layout.mjs";
+import { BETA_FREE } from "../../src/shared/plans.mjs";
 
 /**
  * The help center.
@@ -61,6 +62,18 @@ const BODY = () => `
     </p>
 
     ${group("Getting started", [
+      [
+        "Is Notesanity free?",
+        BETA_FREE
+          ? `Yes, while we're in beta. You'll get a full semester's notice before that changes, and
+             the Free plan stays after the beta. See <a href="/pricing">pricing</a> for what's coming.`
+          : `There's a Free plan to start, and Pro when you outgrow it. See
+             <a href="/pricing">pricing</a>.`,
+      ],
+      [
+        "Who makes Notesanity?",
+        `It's built by a teacher at Woodward Academy, and used by its students.`,
+      ],
       [
         "Is there a quick way to learn it?",
         `Yes. Every teacher gets a notebook called <b>Getting started with Notesanity</b> under
