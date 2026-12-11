@@ -33,7 +33,7 @@ import { useSession } from "../lib/session";
 import { emptyLayer, markRefAt, parseLayer, PEN_COLORS, serializeLayer, TEACHER_COLORS, type LayerData, type MarkRef } from "../lib/ink";
 import { usePinchZoom } from "../lib/usePinchZoom";
 import { detectFieldsOnPage, type FieldCandidate } from "../lib/formFields";
-import type { SaveStatus } from "../lib/autosave";
+import { useAutosave, type SaveStatus } from "../lib/autosave";
 import Shell, { ErrorNote, Spinner } from "../components/Shell";
 import { Button, Chip, ConfirmModal, IconButton, Input, Label, Menu, Modal, Select, Textarea, buttonClass, type MenuItem } from "../components/ui";
 import PushToClassesModal from "../components/PushToClassesModal";
@@ -316,8 +316,6 @@ export default function NotebookEditor() {
   });
   const [inkFingerDraw, setInkFingerDraw] = useState(false);
   const [annotationLayer, setAnnotationLayer] = useState<LayerData>(emptyLayer());
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadedAnnotationPage = useRef<string | null>(null);
   /**
    * Undo history for the teacher's own ink, kept per page so switching pages
@@ -328,18 +326,44 @@ export default function NotebookEditor() {
   const annotationHistory = useRef<Record<string, { past: LayerData[]; future: LayerData[] }>>({});
   const [annotationHistoryTick, setAnnotationHistoryTick] = useState(0);
 
-  const saveAnnotation = useMutation({
-    mutationFn: ({ pageId, data }: { pageId: string; data: string }) =>
-      api.put(`/api/notebooks/${notebookId}/annotations/${pageId}`, { data }),
-    onSuccess: () => {
-      setSaveStatus("saved");
-      qc.invalidateQueries({ queryKey: ["annotations", notebookId] });
-    },
-    onError: (e: Error) => {
-      setSaveStatus("idle");
-      toast.error(e.message);
+  /**
+   * Annotation saves run behind the page, never in front of it.
+   *
+   * The page shows local state the instant it changes; what goes to the server
+   * is queued per page and sent by the shared autosave (debounced, one request
+   * at a time, retried with backoff, flushed when the tab is hidden). A save
+   * used to refetch every page's annotations when it landed and load the
+   * result back over the page — so a stroke drawn while a save was on the
+   * wire blinked out until the next save, an undone stroke blinked back, and
+   * a stroke drawn in that gap could be saved over and lost. Now a landed
+   * save only writes what it sent into the query cache, which is already what
+   * the page shows.
+   */
+  const unsavedAnnotations = useRef<Map<string, LayerData>>(new Map());
+  /** The serialized ink this page was last loaded from or saved as, per page. */
+  const syncedAnnotation = useRef<Record<string, string>>({});
+  const annotationSaver = useAutosave<number>({
+    key: `notesanity:annotations:${notebookId}`,
+    debounceMs: 1000,
+    enabled: !!notebookId,
+    save: async () => {
+      for (const [pageId, layer] of Array.from(unsavedAnnotations.current)) {
+        const data = serializeLayer(layer);
+        const res = await api.put<{ rev: number }>(`/api/notebooks/${notebookId}/annotations/${pageId}`, { data });
+        syncedAnnotation.current[pageId] = data;
+        // Ink drawn while this request was in flight is still unsaved.
+        if (unsavedAnnotations.current.get(pageId) === layer) unsavedAnnotations.current.delete(pageId);
+        qc.setQueryData<{ annotations: AnnotationRow[] }>(["annotations", notebookId], (old) => {
+          if (!old) return old;
+          const row = old.annotations.find((a) => a.pageId === pageId);
+          const publishedData = row?.publishedData ?? "";
+          const next: AnnotationRow = { pageId, data, publishedData, rev: res?.rev ?? (row?.rev ?? 0) + 1, unpublished: data !== publishedData };
+          return { ...old, annotations: row ? old.annotations.map((a) => (a.pageId === pageId ? next : a)) : [...old.annotations, next] };
+        });
+      }
     },
   });
+  const saveStatus: SaveStatus = annotationSaver.status;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -414,27 +438,38 @@ export default function NotebookEditor() {
    * stroke shows up in its own thumbnail as it's drawn instead of waiting for
    * the autosave to land and the query to refetch.
    */
+  const parsedAnnotations = useRef<Record<string, { data: string; layer: LayerData }>>({});
   const railAnnotations = useMemo(() => {
+    // Parse a page's ink only when its saved text changes: re-parsing every
+    // page on every stroke handed each rail preview a new object, and every
+    // preview repainted.
     const map: Record<string, LayerData> = {};
-    for (const row of annotationRows) if (row.data) map[row.pageId] = parseLayer(row.data);
+    const cache = parsedAnnotations.current;
+    for (const row of annotationRows) {
+      if (!row.data) continue;
+      const hit = cache[row.pageId];
+      map[row.pageId] = hit && hit.data === row.data ? hit.layer : (cache[row.pageId] = { data: row.data, layer: parseLayer(row.data) }).layer;
+    }
     if (page) map[page.id] = annotationLayer;
     return map;
   }, [annotationRows, page, annotationLayer]);
 
-  // Load the current page's draft annotation into local state whenever the
-  // page changes (or the query first resolves) — but never while the teacher
-  // is actively mid-edit, so a background refetch can't clobber their strokes.
+  // Load a page's annotation into local state when the page changes or the
+  // query first resolves. After that, only a change made somewhere else (a
+  // discard, another tab) is loaded over it, and never while this page has
+  // ink waiting to save — our own saves write the cache with exactly what
+  // the page already shows, so they never come back through here.
   useEffect(() => {
-    if (!page) return;
-    const key = `${page.id}:${annotationsQuery.dataUpdatedAt}`;
-    if (loadedAnnotationPage.current === key) return;
+    if (!page || !annotationsQuery.data) return;
     const row = annotationRows.find((a) => a.pageId === page.id);
-    setAnnotationLayer(parseLayer(row?.data));
-    setSaveStatus("idle");
-    loadedAnnotationPage.current = key;
-  }, [page, annotationRows, annotationsQuery.dataUpdatedAt]);
-
-  useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, []);
+    const data = row?.data ?? "";
+    const samePage = loadedAnnotationPage.current === page.id;
+    if (samePage && (unsavedAnnotations.current.has(page.id) || syncedAnnotation.current[page.id] === data)) return;
+    const local = unsavedAnnotations.current.get(page.id);
+    setAnnotationLayer(local ?? parseLayer(data));
+    syncedAnnotation.current[page.id] = data;
+    loadedAnnotationPage.current = page.id;
+  }, [page, annotationRows, annotationsQuery.data]);
 
   const handleAnnotationChange = (layer: LayerData, recordHistory = true) => {
     if (recordHistory && page) {
@@ -446,12 +481,8 @@ export default function NotebookEditor() {
     }
     setAnnotationLayer(layer);
     if (!page) return;
-    setSaveStatus("saving");
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    const pageId = page.id;
-    saveTimer.current = setTimeout(() => {
-      saveAnnotation.mutate({ pageId, data: serializeLayer(layer) });
-    }, 1000);
+    unsavedAnnotations.current.set(page.id, layer);
+    annotationSaver.queue(Date.now());
   };
 
   /**
@@ -480,6 +511,20 @@ export default function NotebookEditor() {
     handleAnnotationChange(next, false);
     setAnnotationHistoryTick((t) => t + 1);
   };
+  // The toolbar promises Ctrl+Z and Ctrl+Shift+Z; keep that promise while writing.
+  const undoKeys = useRef({ undo: undoAnnotation, redo: redoAnnotation });
+  undoKeys.current = { undo: undoAnnotation, redo: redoAnnotation };
+  useEffect(() => {
+    if (!annotateMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || isEditableTarget(e.target) || document.querySelector('[role="dialog"]')) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undoKeys.current.undo(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); undoKeys.current.redo(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [annotateMode]);
   const canUndoAnnotation = !!page && (annotationHistory.current[page.id]?.past.length ?? 0) > 0;
   const canRedoAnnotation = !!page && (annotationHistory.current[page.id]?.future.length ?? 0) > 0;
   // Referenced so the linter (and a future reader) can see why this exists —
@@ -899,10 +944,17 @@ export default function NotebookEditor() {
   });
 
   const publish = useMutation({
-    mutationFn: () =>
-      api.post<{ provisioned: number; summary: any; annotationsPublished: number }>(
+    // Whatever was drawn in the last second goes up before it's published.
+    mutationFn: async () => {
+      for (let i = 0; i < 40 && unsavedAnnotations.current.size; i++) {
+        await annotationSaver.flush();
+        if (unsavedAnnotations.current.size) await new Promise((r) => setTimeout(r, 250));
+      }
+      if (unsavedAnnotations.current.size) throw new Error("Your latest writing hasn't saved yet. Try again in a moment.");
+      return api.post<{ provisioned: number; summary: any; annotationsPublished: number }>(
         `/api/notebooks/${notebookId}/publish`,
-      ),
+      );
+    },
     onSuccess: (res) => {
       invalidate();
       qc.invalidateQueries({ queryKey: ["annotations", notebookId] });
@@ -1039,6 +1091,8 @@ export default function NotebookEditor() {
    */
   const discardDrafts = useMutation({
     mutationFn: () => api.post(`/api/notebooks/${notebookId}/discard-drafts`),
+    // Ink still waiting to save would put back what is being discarded.
+    onMutate: () => { unsavedAnnotations.current.clear(); },
     onSuccess: () => {
       annotationHistory.current = {};
       loadedAnnotationPage.current = null;

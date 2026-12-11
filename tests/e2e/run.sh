@@ -2,14 +2,14 @@
 # Run one end-to-end suite against a fresh local server, then stop it.
 #
 #   npm run build                      # the suites drive the built SPA
-#   tests/e2e/run.sh tenancy           # or: ai-designer, print, gradebook, answers, live, share, sso
+#   tests/e2e/run.sh tenancy           # or: ai-designer, print, gradebook, answers, live, share, sso, ink
 #
 # Each run gets its own empty database and bucket under a temp directory, and
 # the server runs with the local-only switches the suites need: the AI and
 # Clever/ClassLink stand-ins, and sign-up links handed back in the response
 # (all localhost only).
 set -u
-SUITE=${1:?which suite: tenancy, ai-designer, print, gradebook, answers, live, share or sso}
+SUITE=${1:?which suite: tenancy, ai-designer, print, gradebook, answers, live, share, sso or ink}
 PORT=${PORT:-8799}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 STATE=$(mktemp -d /tmp/notesanity-e2e-XXXXXX)
@@ -34,6 +34,7 @@ case "$SUITE" in
   live)        node tests/e2e/live.mjs "$URL" "$PDF" "$SHOTS" ;;
   share)       node tests/e2e/share.mjs "$URL" "$PDF" "$SHOTS" ;;
   sso)         node tests/e2e/sso.mjs "$URL" "$SHOTS" ;;
+  ink)         node tests/e2e/ink.mjs "$URL" "$PDF" "$SHOTS" ;;
   demo)        node scripts/record-demo.mjs "$URL" public/media ;;   # the landing page's recording, not a test
   *) echo "unknown suite: $SUITE"; exit 2 ;;
 esac
