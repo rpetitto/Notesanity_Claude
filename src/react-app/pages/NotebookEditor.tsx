@@ -256,7 +256,7 @@ export default function NotebookEditor() {
     next.set("panel", tab);
     setSearchParams(next, { replace: true });
   };
-  const [zoom, setZoom] = useState<ZoomMode>(1);
+  const [zoom, setZoom] = useState<ZoomMode>("page");
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [containerHeight, setContainerHeight] = useState(0);

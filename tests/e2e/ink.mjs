@@ -73,6 +73,8 @@ await p.goto(`${B}/notebooks/${nb}/edit`);
 await p.waitForTimeout(2500);
 for (const l of ["Skip", "Skip tour"]) { const x = p.getByRole("button", { name: l, exact: true }); if (await x.count()) await x.first().click().catch(() => {}); }
 await p.getByRole("radio", { name: "Pen", exact: true }).first().click();
+// The pen's colors open over the top left of the page, where the strokes go.
+await p.keyboard.press("Escape");
 await p.waitForTimeout(800);
 
 // Click-to-next-paint for every trusted click and key, from the Event Timing API.

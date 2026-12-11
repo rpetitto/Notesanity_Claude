@@ -52,6 +52,7 @@ const RELEASES = [
       ["better", "<b>The gradebook uses the whole screen.</b> In a class, the Gradebook tab now spreads across the full width of the window, and when there are more assignments than fit, the table scrolls sideways with student names and the assignment row staying in place."],
       ["better", "<b>Find blanks on this page finds more.</b> It now spots the thin ruled lines under a question (two or three lines become one answer box), big empty boxes left for working out, empty cells under a shaded prompt, cells with a label like <b>Length (cm):</b> and room beside it, and numbered answer cells, including worksheets printed edge to edge from a browser. It still skips heading underlines, footer rules and header rows."],
       ["fixed", "<b>Answer box names covered the worksheet.</b> In the editor, each box's name was printed large over the page. Names are now small and only show when you point at a box or select it."],
+      ["better", "<b>Notebooks open showing the whole page.</b> In the editor, a notebook used to open zoomed to the width of the screen, so you had to scroll to see the bottom of a worksheet. It now opens at <b>Fit page</b>, like every other screen that shows a page. Pick <b>Fit width</b> or a size from the zoom menu whenever you want it bigger."],
       ["fixed", "<b>Saving an assignment kept you there.</b> Saving or cancelling an assignment's edit screen sent you to the class page. It now returns you to where you opened it from: the assignment itself, your Assignments list, or the notebook."],
     ],
   ],
