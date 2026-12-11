@@ -77,6 +77,8 @@ const HERO_ART = `
     <path d="M47 61l9 9 18-21" fill="none" stroke="#20302C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>
 
+  <div class="live"><i></i>Live · 26 of 28 writing</div>
+
   <!-- back: the notebook, and the fact that it reaches everyone at once -->
   <div class="panel panel-a">
     <div class="panel-bar">
@@ -181,15 +183,41 @@ const HERO_CSS = `
   .panel-c{width:70%;left:2%}
   .hero-art{min-height:300px}
 }
-/* ---- the hero's backdrop: dot-grid paper with a wash of mint behind the art ---- */
-.hero-sec{position:relative;overflow:hidden;padding:64px 0 72px;
-  background:
-    radial-gradient(ellipse 55% 60% at 82% 42%,rgba(127,209,174,.45),transparent 70%),
-    radial-gradient(rgba(32,48,44,.11) 1.3px,transparent 1.5px) 0 0/24px 24px,
-    var(--white)}
-.hero-sec::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;
-  background:linear-gradient(to bottom,rgba(255,255,255,0),var(--white));pointer-events:none}
-.hero-sec .wrap{position:relative;z-index:1}
+/* ---- the hero is a sheet of ruled notebook paper lying on the oat desk ----
+   Paper for comfort (ruling, a margin line, punched holes, grain), and the
+   crisp app panels and a live chip on top of it for the technology. */
+.hero-sec{position:relative;padding:40px 0 40px}
+.sheet-wrap{max-width:1200px}
+.sheet{position:relative;background:
+    linear-gradient(to right,transparent 63px,rgba(127,209,174,.9) 63px 65px,transparent 65px),
+    repeating-linear-gradient(to bottom,transparent 0 31px,rgba(32,48,44,.075) 31px 32px) 0 14px,
+    var(--grain),#fffefb;
+  border:3px solid var(--pine);border-radius:22px;box-shadow:6px 6px 0 0 var(--pine);
+  padding:52px clamp(20px,4vw,52px) 52px 96px}
+.holes{position:absolute;left:22px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:space-around;padding:40px 0}
+.holes i{width:22px;height:22px;border-radius:999px;background:var(--oat);border:2px solid rgba(32,48,44,.25);
+  box-shadow:inset 2px 2px 0 rgba(32,48,44,.12)}
+@media(max-width:700px){
+  .sheet{padding:36px 18px 36px 40px;background:
+    linear-gradient(to right,transparent 27px,rgba(127,209,174,.9) 27px 29px,transparent 29px),
+    repeating-linear-gradient(to bottom,transparent 0 31px,rgba(32,48,44,.075) 31px 32px) 0 14px,
+    var(--grain),#fffefb}
+  .holes{left:7px}.holes i{width:14px;height:14px}
+  .sheet{overflow:hidden}
+  .sheet .hero h1{font-size:clamp(30px,8.6vw,40px)}
+  .sheet .hero>*{min-width:0}
+  .live{top:-8%;right:0}
+}
+/* Handwriting, used the way a teacher uses a pen: a note in the margin. */
+.hand{font-family:'Caveat',cursive;font-weight:600;font-size:26px;line-height:1.1;color:#2E7D6B;max-width:none}
+.hand-note{display:flex;align-items:flex-start;gap:6px;margin:6px 0 14px 18px}
+.hand-note svg{flex:none;margin-top:-10px}
+.live{position:absolute;right:2%;top:-2%;z-index:5;display:inline-flex;align-items:center;gap:8px;padding:6px 14px;
+  background:var(--pine);color:var(--oat);border-radius:999px;font-family:var(--display);font-size:13px;font-weight:700;
+  box-shadow:3px 3px 0 0 var(--mint)}
+.live i{width:9px;height:9px;border-radius:999px;background:var(--mint);box-shadow:0 0 0 0 rgba(127,209,174,.7);animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(127,209,174,0)}100%{box-shadow:0 0 0 0 rgba(127,209,174,0)}}
+@media (prefers-reduced-motion:reduce){.live i{animation:none}}
 .hero h1{font-size:clamp(40px,6.2vw,68px);line-height:1.02;letter-spacing:-.025em;margin-bottom:22px}
 /* A highlighter pass over the punchline, drawn once on load. */
 .hl{white-space:nowrap;padding:0 .08em;margin:0 -.08em;
@@ -285,11 +313,21 @@ const PAGE_CSS = `
 
 /* Oat is the page's paper, not every section's: white and mint carry most of it,
    so the one oat section left (the features) reads as warmth rather than beige. */
-.bg-white{background:var(--white)}
+.bg-white{background:var(--white) var(--grain)}
+:root{--grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .13 0 0 0 0 .19 0 0 0 0 .17 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.grain-bg{background:var(--grain),var(--oat)}
+/* Graph paper for the feature list: a worksheet's own ruling, in pine at a whisper. */
+.graph-bg{background:
+  repeating-linear-gradient(to bottom,transparent 0 23px,rgba(32,48,44,.06) 23px 24px),
+  repeating-linear-gradient(to right,transparent 0 23px,rgba(32,48,44,.06) 23px 24px),
+  var(--white)}
+.circled{position:relative;white-space:nowrap}
+.circled::after{content:"";position:absolute;left:-14px;right:-12px;top:-8px;bottom:-10px;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 60' preserveAspectRatio='none'%3E%3Cpath d='M12 34C10 14 90 5 160 6s132 8 130 26-80 24-150 23S8 50 14 30c3-10 30-18 60-20' fill='none' stroke='%237FD1AE' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 0 0/100% 100%}
+@media(max-width:600px){.circled{white-space:normal}.circled::after{display:none}}
 .bg-mint{background:var(--mint);border-block:3px solid var(--pine)}
 .bg-mint .eyebrow{color:var(--pine)}
 .bg-mint .demo figcaption{color:var(--pine)}
-.site-header{background:rgba(255,255,255,.95)}
 </style>`;
 
 const DEMO_SCRIPT = `
@@ -324,8 +362,12 @@ export default () =>
     body: `
 ${HERO_CSS}
 ${PAGE_CSS}
-<section class="hero-sec">
-  <div class="wrap hero">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap">
+<section class="hero-sec grain-bg">
+  <div class="wrap sheet-wrap">
+  <div class="sheet">
+  <div class="holes" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="hero">
     <div>
       <p class="eyebrow">For teachers and their classes</p>
       <h1>Hand it out, hand it in.<br><span class="hl">Nothing printed.</span></h1>
@@ -339,6 +381,10 @@ ${PAGE_CSS}
         <a class="btn btn-primary" href="/?signin=1">Start free</a>
         <a class="btn" href="#see-it">See it work</a>
       </p>
+      <p class="hand-note" aria-hidden="true">
+        <svg width="34" height="30" viewBox="0 0 34 30" fill="none" stroke="#2E7D6B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M30 26C22 24 12 18 8 5M3 11l5-7 6 5"/></svg>
+        <span class="hand">no card, no printer</span>
+      </p>
       <p class="small quiet">
         ${BETA_FREE
           ? `<span class="beta">Beta</span>&nbsp;Free while we're in beta, with a full semester's notice before that changes — see <a href="/pricing">pricing</a>.`
@@ -351,9 +397,11 @@ ${PAGE_CSS}
     </div>
     ${HERO_ART}
   </div>
+  </div>
+  </div>
 </section>
 
-<section class="bg-white" style="padding:8px 0 56px">
+<section class="grain-bg" style="padding:16px 0 56px">
   <div class="wrap">
     <ul class="works">
       <li class="works-label" style="border:0;background:none;padding:0">Works with</li>
@@ -444,10 +492,10 @@ ${PAGE_CSS}
   </div>
 </section>
 
-<section>
+<section class="graph-bg">
   <div class="wrap">
     <p class="eyebrow">What's in it</p>
-    <h2>Everything a worksheet needs, and nothing it doesn't.</h2>
+    <h2>Everything a worksheet needs, and <span class="circled">nothing it doesn't.</span></h2>
     <div class="grid grid-3">
       ${feature("file", "Start from anything", `
         Upload a PDF, a Word file or a slide deck and it becomes a notebook, links and all. Start from
@@ -486,7 +534,7 @@ ${PAGE_CSS}
 </section>
 
 
-<section class="bg-white">
+<section class="grain-bg">
   <div class="wrap">
     <div class="card privacy-card reveal">
       <div class="shield" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#20302C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></svg></div>
