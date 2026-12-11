@@ -39,7 +39,7 @@ const release = (date, summary, items) => `
 const RELEASES = [
   [
     "December 11, 2026",
-    "Moving around the app is quicker, page pictures appear sooner, and fixes for long menus, the back button in Live, crowded answer boxes and saving an assignment.",
+    "Students who join late can be given the work so far, the app moves quicker, the gradebook uses the whole screen, and fixes for long menus, the back button in Live, crowded answer boxes and saving an assignment.",
     [
       ["new", "<b>Give late joiners the work so far.</b> When students join a class after you've set work, by class code, invite or a Classroom sync, Notesanity asks which of the earlier assignments they should get, with a box to tick for each. Anything due before a date you choose, a week from today to start with, is due then for them instead, so a student who arrives in week six doesn't start with a column of <b>Missing</b>. Anything you leave unticked is excused: it's off their list and their family's, and the gradebook shows <b>Excused</b>. You can excuse or un-excuse one student later from the grading screen."],
       ["better", "<b>Screens open without the wait.</b> Classes, Notebooks, Assignments, Library and Settings are loaded in the background once you're signed in, and a class or notebook starts loading the moment you point at it, so most screens open with everything already there instead of a spinner."],
