@@ -2549,7 +2549,9 @@ function FieldLayer({
             key={f.id}
             className={cn(
               "group absolute rounded border-2 bg-mint/20",
-              isSelected ? "border-pine" : "border-pine/50 hover:border-pine",
+              // Lift the box in use above its neighbours, so its name tag isn't
+              // tucked under the next box down.
+              isSelected ? "z-20 border-pine" : "border-pine/50 hover:z-10 hover:border-pine",
             )}
             style={{ left: rect.x * scale, top: rect.y * scale, width: rect.w * scale, height: rect.h * scale, cursor: "move" }}
             data-field-box={f.id}
@@ -2578,11 +2580,14 @@ function FieldLayer({
           >
             <span
               className={cn(
-                "pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-pine px-1.5 py-0.5 text-[16px] font-bold text-oat",
-                // Links sit inside running text, often a line apart; a label
-                // on every one would cover the lines they're in. They name
-                // themselves on hover and when selected.
-                f.type === "link" && !isSelected && "opacity-0 transition-opacity group-hover:opacity-100",
+                "pointer-events-none absolute left-0 max-w-[16rem] truncate whitespace-nowrap rounded bg-pine/90 px-1 py-px text-[11px] font-semibold leading-tight text-oat shadow-sm",
+                // Boxes are often stacked a line apart (a column of answer
+                // blanks), so a tag on every one covers the worksheet. Each box
+                // names itself only while hovered or selected.
+                isSelected ? "opacity-100" : "opacity-0 transition-opacity group-hover:opacity-100",
+                // Tag sits just above the box, or just below when the box is
+                // at the very top of the page and there's no room above.
+                rect.y * scale < 18 ? "top-full mt-0.5" : "bottom-full mb-0.5",
               )}
             >
               {fieldChip(f)}
