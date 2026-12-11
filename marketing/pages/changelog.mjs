@@ -38,6 +38,16 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 11, 2026",
+    "Moving around the app is quicker, and so are the pictures of your pages.",
+    [
+      ["better", "<b>Screens open without the wait.</b> Classes, Notebooks, Assignments, Library and Settings are loaded in the background once you're signed in, and a class or notebook starts loading the moment you point at it, so most screens open with everything already there instead of a spinner."],
+      ["better", "<b>Page pictures appear much sooner.</b> The small picture of a page used to wait for its whole document to download. Now only that page is fetched, so a long packet's cover shows up in a fraction of the time, and your page library, which downloaded the same packet once for every page you'd saved from it, opens in seconds."],
+      ["better", "<b>Look at a saved page.</b> In the page library, press a page to see it full size, and add it to notebooks from there. <b>Add to notebooks</b> now has room for its whole name."],
+      ["better", "<b>Live</b> shows the outline of the class while it connects, rather than saying nobody's there."],
+    ],
+  ],
+  [
     "November 4, 2026",
     "Answer keys that check the work for you, the whole class's pages live on one screen, worksheets you can hand a colleague, and due dates for one student.",
     [

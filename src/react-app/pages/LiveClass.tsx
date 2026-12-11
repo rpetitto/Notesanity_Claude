@@ -34,6 +34,15 @@ interface LiveResponse {
   updates: { studentId: string; pageId: string; at: string; ink: string | null; values: Record<string, string> }[];
 }
 
+/**
+ * The last thing seen of each view this visit. Coming back to Live (from a
+ * student's page, say) shows the class at once and catches up on the first
+ * refresh, rather than starting from an empty room. The first refresh asks
+ * for everything again, so nothing here can outlive being wrong by more
+ * than one poll.
+ */
+const lastSeen = new Map<string, { students: LiveStudent[]; entries: Map<string, LiveEntry> }>();
+
 const SIZES = { small: 170, medium: 240, large: 340 } as const;
 type Size = keyof typeof SIZES;
 const SIZE_KEY = "notesanity:liveSize";
@@ -58,8 +67,9 @@ export default function LiveClass() {
     enabled: !!notebookId,
   });
 
-  const [students, setStudents] = useState<LiveStudent[]>([]);
-  const [entries, setEntries] = useState<Map<string, LiveEntry>>(new Map());
+  const viewKey = `${notebookId}|${pinned}`;
+  const [students, setStudents] = useState<LiveStudent[]>(() => lastSeen.get(viewKey)?.students ?? []);
+  const [entries, setEntries] = useState<Map<string, LiveEntry>>(() => lastSeen.get(viewKey)?.entries ?? new Map());
   const [error, setError] = useState<Error | null>(null);
   const [lastAt, setLastAt] = useState<number | null>(null);
   /** Server clock minus ours, so "writing now" doesn't depend on a laptop's clock being right. */
@@ -67,11 +77,18 @@ export default function LiveClass() {
   const since = useRef("");
   const count = useRef(0);
 
-  // A pinned page is a different view: start again from nothing.
+  // A pinned page is a different view: start again from what was last seen
+  // of it, or from nothing.
   useEffect(() => {
     since.current = "";
-    setEntries(new Map());
+    const seen = lastSeen.get(`${notebookId}|${pinned}`);
+    if (seen) setStudents(seen.students);
+    setEntries(seen?.entries ?? new Map());
   }, [pinned, notebookId]);
+
+  useEffect(() => {
+    if (lastAt) lastSeen.set(viewKey, { students, entries });
+  }, [viewKey, students, entries, lastAt]);
 
   useEffect(() => {
     if (paused || !notebookId) return;
@@ -163,7 +180,7 @@ export default function LiveClass() {
             Live · {nb.title}
           </h1>
           <div className="truncate text-[16px] text-pine/70" aria-live="polite" data-testid="live-summary">
-            {students.length === 0 ? "Nobody in the class yet" : `${writing} writing now · ${started} of ${students.length} started`}
+            {students.length === 0 ? (lastAt || error ? "Nobody in the class yet" : "Finding the class…") : `${writing} writing now · ${started} of ${students.length} started`}
             {paused ? " · paused" : lastAt ? ` · updated ${relativeTime(new Date(lastAt).toISOString())}` : ""}
           </div>
         </div>
@@ -255,6 +272,17 @@ export default function LiveClass() {
           );
         })}
       </ul>
+      {/* Before the first answer: the shape of a class, not an empty room. */}
+      {students.length === 0 && !error && !lastAt && (
+        <ul className="grid justify-center gap-4 p-4 pt-0 sm:justify-start" style={{ gridTemplateColumns: `repeat(auto-fill, ${width}px)` }} aria-hidden>
+          {Array.from({ length: 8 }, (_, i) => (
+            <li key={i} className="rounded-[22px] border-[3px] border-pine/15 bg-white p-2.5">
+              <div className="mb-2 h-[26px] w-2/3 rounded-full bg-oat motion-safe:animate-pulse" />
+              <div className="aspect-[3/4] rounded bg-oat motion-safe:animate-pulse" />
+            </li>
+          ))}
+        </ul>
+      )}
       {students.length === 0 && !error && lastAt && (
         <p className="px-4 text-center text-[16px] text-pine/70">When students join the class, their pages will appear here.</p>
       )}

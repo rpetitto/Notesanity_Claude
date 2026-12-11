@@ -36,6 +36,43 @@ export const storage = {
     };
   },
 
+  /**
+   * Answer a GET for an object straight from R2, honouring `Range`.
+   *
+   * A page document can be 25 MB, and a thumbnail or the first page of a
+   * notebook needs a few hundred KB of it. pdf.js asks for just those bytes
+   * when the response says `Accept-Ranges: bytes` and gives a length — without
+   * that it downloads the whole file before it can draw anything. The body is
+   * streamed rather than read into the Worker's memory first.
+   *
+   * Returns null when there is no such object, so the caller keeps its own
+   * not-found message.
+   */
+  async respond(key: string, request: Request, headers: Record<string, string>): Promise<Response | null> {
+    const wantsRange = request.headers.has("range");
+    let obj: R2ObjectBody | null;
+    try {
+      obj = await bucket().get(key, wantsRange ? { range: request.headers } : undefined);
+    } catch {
+      // An unsatisfiable range: answer with the whole object instead.
+      obj = await bucket().get(key);
+    }
+    if (!obj) return null;
+    const out = new Headers(headers);
+    out.set("Accept-Ranges", "bytes");
+    out.set("ETag", obj.httpEtag);
+    const r = obj.range as { offset?: number; length?: number; suffix?: number } | undefined;
+    if (wantsRange && r) {
+      const start = r.suffix !== undefined ? Math.max(0, obj.size - r.suffix) : (r.offset ?? 0);
+      const length = r.suffix !== undefined ? obj.size - start : (r.length ?? obj.size - start);
+      out.set("Content-Range", `bytes ${start}-${start + length - 1}/${obj.size}`);
+      out.set("Content-Length", String(length));
+      return new Response(obj.body, { status: 206, headers: out });
+    }
+    out.set("Content-Length", String(obj.size));
+    return new Response(obj.body, { status: 200, headers: out });
+  },
+
   async put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | string | ReadableStream,
