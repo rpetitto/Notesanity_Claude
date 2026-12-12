@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Archive, BookOpen, Check, HeartHandshake, ChevronDown, ClipboardList, Copy, Eye, GraduationCap, Palette, Plus,
-  RefreshCw, RotateCcw, Settings2, Trash2, Upload, UserPlus, UserX, Users,
+  RefreshCw, RotateCcw, Settings2, Trash2, Undo2, Upload, UserPlus, UserX, Users,
 } from "lucide-react";
+import { DeleteNotebookDialog, RecentlyDeleted, RetractNotebookModal } from "../components/NotebookLifecycle";
 import { toast } from "sonner";
 import Gradebook from "./Gradebook";
 import PageThumb from "../components/PageThumb";
@@ -86,6 +87,9 @@ export interface ClassNotebook {
   owner_name?: string | null;
   /** Put away by the teacher: hidden from students, still here for them. */
   archived?: number;
+  /** Set when a teacher took a published notebook back from students. */
+  retracted_at?: string | null;
+  last_published_at?: string | null;
 }
 
 interface TeacherRow {
@@ -1027,7 +1031,9 @@ export function NotebookCard({
           <div className="mt-0.5 text-[16px] text-pine/70">{nb.page_count} pages</div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {nb.kind !== "student" && (
-              <Chip tone={nb.status === "published" ? "mint" : "quiet"} className="capitalize">{nb.status}</Chip>
+              <Chip tone={nb.status === "published" ? "mint" : nb.retracted_at ? "warn" : "quiet"} className="capitalize">
+                {nb.status !== "published" && nb.retracted_at ? "Retracted" : nb.status}
+              </Chip>
             )}
             {!!nb.archived && <Chip tone="warn">Archived</Chip>}
             <span className="text-[16px] text-pine/50">{relativeTime(nb.updated_at)}</span>
@@ -1301,17 +1307,6 @@ export default function ClassView() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const deleteNotebook = useMutation({
-    mutationFn: (notebookId: string) => api.del(`/api/notebooks/${notebookId}`),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["class", id] });
-      toast.success("Notebook deleted");
-    },
-    // The server refuses a published notebook, and says why. Worth showing in
-    // full: it names archiving as the thing they probably wanted.
-    onError: (e: Error) => toast.error(e.message, { duration: 8000 }),
-  });
-
   const [deleteClassOpen, setDeleteClassOpen] = useState(false);
   const deleteClass = useMutation({
     mutationFn: (name: string) => api.del(`/api/classes/${id}?confirm=${encodeURIComponent(name)}`),
@@ -1342,7 +1337,7 @@ export default function ClassView() {
    * modal needs the title to say which notebook it is talking about.
    */
   const [confirming, setConfirming] = useState<
-    null | { action: "archive" | "unarchive" | "delete"; nb: ClassNotebook } | { action: "archive-class" }
+    null | { action: "archive" | "unarchive" | "delete" | "retract"; nb: ClassNotebook } | { action: "archive-class" }
   >(null);
 
   /** The menu hanging off one notebook card. */
@@ -1358,13 +1353,19 @@ export default function ClassView() {
           : "Puts it away for the class. Nobody's work is lost, and you can bring it back.",
         onClick: () => setConfirming({ action: archived ? "unarchive" : "archive", nb }),
       },
+      ...(nb.status === "published" ? [{
+        label: "Retract from students",
+        icon: <Undo2 className="h-5 w-5" strokeWidth={2.5} />,
+        hint: "Takes it back from students. Their work and grades are kept, and publishing again gives it back.",
+        onClick: () => setConfirming({ action: "retract", nb }),
+      }] : []),
       {
         label: "Delete",
         icon: <Trash2 className="h-5 w-5" strokeWidth={2.5} />,
         danger: true,
         hint: nb.status === "published"
-          ? "Not while students have copies — archive it instead."
-          : "Gone for good. Only possible before it's published.",
+          ? "Retract it from students first."
+          : "Kept in Recently deleted for 30 days, then gone for good.",
         disabled: nb.status === "published",
         onClick: () => setConfirming({ action: "delete", nb }),
       },
@@ -1658,6 +1659,7 @@ export default function ClassView() {
                 ))}
               </div>
             )}
+            {isTeacher && <RecentlyDeleted classId={id} />}
           </section>
 
           {/* A student's own notebook lives here alongside the coursework, but
@@ -1958,24 +1960,22 @@ export default function ClassView() {
       )}
 
       {confirming && "nb" in confirming && confirming.action === "delete" && (
-        <ConfirmModal
-          title="Delete this notebook?"
-          confirmLabel="Delete for good"
-          tone="danger"
-          busy={deleteNotebook.isPending}
+        <DeleteNotebookDialog
+          notebookId={confirming.nb.id}
           onClose={() => setConfirming(null)}
-          onConfirm={() => deleteNotebook.mutate(confirming.nb.id, { onSettled: () => setConfirming(null) })}
-          body={
-            <>
-              This deletes <span className="font-bold">{confirming.nb.title}</span> and all
-              {" "}{confirming.nb.page_count} page{confirming.nb.page_count === 1 ? "" : "s"} in it.
-              It cannot be undone.
-              <div className="mt-2">
-                It hasn't been published, so no student has a copy to lose — but if you only want
-                it off the list, <span className="font-bold">archive it instead</span>.
-              </div>
-            </>
-          }
+          onDeleted={() => {
+            setConfirming(null);
+            void qc.invalidateQueries({ queryKey: ["class", id] });
+          }}
+        />
+      )}
+
+      {confirming && "nb" in confirming && confirming.action === "retract" && (
+        <RetractNotebookModal
+          notebookId={confirming.nb.id}
+          title={confirming.nb.title}
+          onClose={() => setConfirming(null)}
+          onDone={() => void qc.invalidateQueries({ queryKey: ["class", id] })}
         />
       )}
 

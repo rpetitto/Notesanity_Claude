@@ -39,6 +39,7 @@ case "$SUITE" in
   backfill)    node tests/e2e/backfill.mjs "$URL" "$PDF" "$SHOTS" ;;
   assignment-save) node tests/e2e/assignment-save.mjs "$URL" "$PDF" "$SHOTS" ;;
   archived-notebooks) node tests/e2e/archived-notebooks.mjs "$URL" "$PDF" "$SHOTS" ;;
+  retract-delete) node tests/e2e/retract-delete.mjs "$URL" "$PDF" "$SHOTS" ;;
   subdomains)  node tests/e2e/subdomains.mjs "$URL" "$STATE" "$SHOTS" ;;   # server needs BASE_DOMAIN, see below
   zoom-default) node tests/e2e/zoom-default.mjs "$URL" "$PDF" "$SHOTS" ;;
   perf)        node tests/e2e/perf.mjs "$URL" "${PERF_PDF:-$PDF}" "${PERF_OUT:-$SHOTS}" ;;   # timings, not a test

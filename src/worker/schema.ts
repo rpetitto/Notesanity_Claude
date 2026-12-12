@@ -1353,3 +1353,25 @@ migrate("044_subdomains", async () => {
     .all<{ id: string }>();
   for (const s of schools.results ?? []) await assignSubdomain(s.id);
 });
+
+/**
+ * Retracting and deleting published notebooks.
+ *
+ * `notebooks.retracted_at` marks a class notebook a teacher pulled back from
+ * students after publishing it: its status goes back to draft, so every
+ * student and family route already stops showing it, and every copy, answer
+ * and grade stays where it is for when it's published again. `trash.class_id`
+ * lets a class list what was deleted from it in the last 30 days, so the
+ * teacher can bring a notebook back without asking anyone. Schema only.
+ */
+migrate("045_retract", async () => {
+  const nbCols = await db.prepare(`PRAGMA table_info(notebooks)`).all<{ name: string }>();
+  if (!(nbCols.results ?? []).some((c) => c.name === "retracted_at")) {
+    await db.prepare(`ALTER TABLE notebooks ADD COLUMN retracted_at TEXT`).run();
+  }
+  const trashCols = await db.prepare(`PRAGMA table_info(trash)`).all<{ name: string }>();
+  if (!(trashCols.results ?? []).some((c) => c.name === "class_id")) {
+    await db.prepare(`ALTER TABLE trash ADD COLUMN class_id TEXT`).run();
+  }
+  await db.prepare(`CREATE INDEX IF NOT EXISTS idx_trash_class ON trash(class_id, deleted_at)`).run();
+});

@@ -7,6 +7,7 @@ import { deleteInk, inkKey, MAX_LAYER_BYTES } from "../lib/ink";
 import type { LibraryField } from "../lib/page-library";
 import { requireNotebookRoom, requirePlan } from "../lib/plans";
 import { childrenInClass } from "../lib/family";
+import { TRASH_DAYS, restore as restoreFromTrash, trashNotebook } from "../lib/trash";
 import { MAX_TEMPLATE_PAGES, TEMPLATES, templateFor } from "../lib/templates";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -197,7 +198,7 @@ app.get("/api/notebooks/:id", handler(async (c) => {
   return c.json({
     notebook: {
       id: nb.id, classId: nb.class_id, title: nb.title, status: nb.status,
-      pageCount: nb.page_count, assetKey: nb.asset_key, lastPublishedAt: nb.last_published_at,
+      pageCount: nb.page_count, assetKey: nb.asset_key, lastPublishedAt: nb.last_published_at, retractedAt: nb.retracted_at ?? null,
       accentColor: nb.accent_color ?? "#2E7D6B", hasCover: !!nb.cover_key,
       kind: nb.kind ?? "class", ownerId: nb.owner_id, archived: !!nb.archived,
       allowExport: nb.allow_export !== 0,
@@ -1155,31 +1156,140 @@ app.patch("/api/notebooks/:id", handler(async (c) => {
 }));
 
 /**
- * Delete a class notebook outright.
+ * Retract a published class notebook: take it back from students.
  *
- * Only while it has never been published. Once copies are with students their
- * writing lives inside this notebook's pages, and a delete would take it with
- * them — so that door is closed and the teacher is pointed at archiving, which
- * is what they almost always meant anyway. Archiving keeps every stroke and
- * can be undone; this cannot.
+ * Status goes back to draft, which is the one switch every student and family
+ * route already reads — the notebook, its assignments and their grades leave
+ * students' lists and stop opening, all at once. Nothing is deleted: each
+ * student's copy, their answers and every grade stay exactly where they are,
+ * and publishing again hands all of it back. It's also the step before a
+ * delete, so a teacher can't delete work students are in the middle of with
+ * a single press.
+ */
+app.post("/api/notebooks/:id/retract", handler(async (c) => {
+  const { nb } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
+  if (nb.kind !== "class") throw new HttpError(400, "Only a class notebook is published to students");
+  if (nb.status !== "published") throw new HttpError(400, "This notebook isn't with students right now, so there's nothing to retract.");
+  const stamp = now();
+  await db
+    .prepare(`UPDATE notebooks SET status = 'draft', retracted_at = ?, updated_at = ? WHERE id = ?`)
+    .bind(stamp, stamp, nb.id)
+    .run();
+  return c.json({ ok: true });
+}));
+
+/**
+ * What deleting this notebook would take with it, in numbers a teacher can
+ * weigh: students who have written anything, assignments and grades, and the
+ * assignments that were posted to Google Classroom (those posts live in
+ * Classroom, so the teacher is shown where they are to remove them there).
+ */
+async function notebookImpact(notebookId: string) {
+  const [work, assignments, graded, classroom] = await db.batch([
+    db.prepare(
+      `SELECT COUNT(*) AS n FROM instances i
+        WHERE i.notebook_id = ?
+          AND (EXISTS (SELECT 1 FROM layers l WHERE l.instance_id = i.id AND l.kind = 'student' AND COALESCE(l.byte_length, 0) > 0)
+               OR EXISTS (SELECT 1 FROM field_values v WHERE v.instance_id = i.id))`,
+    ).bind(notebookId),
+    db.prepare(`SELECT COUNT(*) AS n FROM assignments WHERE notebook_id = ?`).bind(notebookId),
+    db.prepare(
+      `SELECT COUNT(*) AS n FROM submissions s JOIN assignments a ON a.id = s.assignment_id
+        WHERE a.notebook_id = ? AND (s.graded_at IS NOT NULL OR s.returned_at IS NOT NULL)`,
+    ).bind(notebookId),
+    db.prepare(
+      `SELECT id, title, google_coursework_link AS link FROM assignments
+        WHERE notebook_id = ? AND google_coursework_id IS NOT NULL AND google_coursework_id <> ''
+        ORDER BY created_at`,
+    ).bind(notebookId),
+  ]);
+  const count = (r: any) => Number(r.results?.[0]?.n ?? 0);
+  return {
+    studentsWithWork: count(work),
+    assignments: count(assignments),
+    grades: count(graded),
+    classroomPosts: ((classroom.results ?? []) as any[]).map((r) => ({ id: r.id, title: r.title, link: r.link ?? null })),
+  };
+}
+
+app.get("/api/notebooks/:id/impact", handler(async (c) => {
+  const { nb } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
+  if (nb.kind !== "class") throw new HttpError(400, "That isn't a class notebook");
+  return c.json({
+    title: nb.title,
+    status: nb.status,
+    everPublished: !!nb.last_published_at,
+    ...(await notebookImpact(nb.id)),
+  });
+}));
+
+/**
+ * Delete a class notebook — into the trash, for 30 days.
+ *
+ * Never while students have it: a published notebook has to be retracted
+ * first, so the delete can't land on work someone is doing right now. One
+ * that has ever been published takes the notebook's title typed back as the
+ * confirmation, because what goes with it is everyone's work, every
+ * assignment built from it and every grade. All of it is captured whole and
+ * can be restored from the class's "Recently deleted" list until the 30 days
+ * are up; then the cron job erases it.
  */
 app.delete("/api/notebooks/:id", handler(async (c) => {
-  const { nb, isTeacher } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
+  const { nb, user } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
   if (nb.kind !== "class") throw new HttpError(400, "That isn't a class notebook");
-  if (nb.status === "published" || nb.last_published_at) {
+  if (nb.status === "published") {
     throw new HttpError(
       409,
-      "This notebook has been published to students, so deleting it would delete their work too. Archive it instead.",
+      "Students still have this notebook. Retract it first — that takes it back from them and keeps their work — then you can delete it.",
     );
   }
-  const assignments = await db
-    .prepare(`SELECT COUNT(*) AS n FROM assignments WHERE notebook_id = ?`)
-    .bind(nb.id)
-    .first<{ n: number }>();
-  if ((assignments?.n ?? 0) > 0) {
-    throw new HttpError(409, "An assignment is built from this notebook. Delete the assignment first, or archive the notebook.");
+  if (nb.last_published_at) {
+    const confirm = (c.req.query("confirm") ?? "").trim();
+    if (confirm.toLowerCase() !== String(nb.title).trim().toLowerCase()) {
+      throw new HttpError(400, `Type the notebook's name exactly — "${nb.title}" — to delete it.`);
+    }
   }
-  await deleteNotebookCascade(nb.id);
+  const impact = await notebookImpact(nb.id);
+  const bits = [
+    impact.studentsWithWork ? `${impact.studentsWithWork} ${impact.studentsWithWork === 1 ? "student's" : "students'"} work` : "",
+    impact.assignments ? `${impact.assignments} assignment${impact.assignments === 1 ? "" : "s"}` : "",
+    impact.grades ? `${impact.grades} grade${impact.grades === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  const trashId = await trashNotebook(nb.id, user.id, bits.join(" · "));
+  return c.json({ ok: true, trashId, restorableDays: TRASH_DAYS });
+}));
+
+/** Notebooks deleted from this class in the last 30 days, newest first. */
+app.get("/api/classes/:id/trash", handler(async (c) => {
+  const classId = param(c, "id");
+  await requireClassTeacher(c, classId);
+  const rows = await db
+    .prepare(
+      `SELECT t.id, t.label, t.detail, t.deleted_at, t.purge_after, u.name AS deleted_by_name
+         FROM trash t LEFT JOIN users u ON u.id = t.deleted_by
+        WHERE t.class_id = ? AND t.kind = 'notebook' AND t.restored_at IS NULL AND t.purged_at IS NULL
+        ORDER BY t.deleted_at DESC`,
+    )
+    .bind(classId)
+    .all<any>();
+  return c.json({
+    items: (rows.results ?? []).map((r) => ({
+      id: r.id, title: r.label, detail: r.detail ?? "", deletedAt: r.deleted_at,
+      purgeAfter: r.purge_after, deletedBy: r.deleted_by_name ?? null,
+    })),
+  });
+}));
+
+/** Bring a deleted notebook back to its class, retracted, with everything it had. */
+app.post("/api/classes/:id/trash/:trashId/restore", handler(async (c) => {
+  const classId = param(c, "id");
+  await requireClassTeacher(c, classId);
+  const t = await db
+    .prepare(`SELECT id FROM trash WHERE id = ? AND class_id = ? AND kind = 'notebook'`)
+    .bind(param(c, "trashId"), classId)
+    .first<{ id: string }>();
+  if (!t) throw new HttpError(404, "Not found");
+  await restoreFromTrash(t.id);
   return c.json({ ok: true });
 }));
 
@@ -1334,7 +1444,7 @@ app.post("/api/notebooks/:id/publish", handler(async (c) => {
          FROM enrollments e
         WHERE e.class_id = ? AND e.role = 'student' AND e.status = 'active'`,
     ).bind(nb.id, nb.class_id, stamp, nb.class_id),
-    db.prepare(`UPDATE notebooks SET status = 'published', last_published_at = ?, updated_at = ? WHERE id = ?`)
+    db.prepare(`UPDATE notebooks SET status = 'published', last_published_at = ?, retracted_at = NULL, updated_at = ? WHERE id = ?`)
       .bind(stamp, stamp, nb.id),
   ]);
   const n = (counts.results?.[0] ?? {}) as { pages_added: number; pages_archived: number; fields_changed: number; annotations: number };

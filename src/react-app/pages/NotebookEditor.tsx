@@ -1,3 +1,4 @@
+import { DeleteNotebookDialog, RetractNotebookModal } from "../components/NotebookLifecycle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,7 +60,7 @@ interface EditorPage extends PageRec {
 interface NotebookResponse {
   notebook: {
     id: string; classId: string; title: string; status: string;
-    pageCount: number; assetKey: string; lastPublishedAt: string | null;
+    pageCount: number; assetKey: string; lastPublishedAt: string | null; retractedAt?: string | null;
     accentColor: string; hasCover: boolean;
     /** Put away for the class: hidden from students, still here for the teacher. */
     archived?: boolean;
@@ -1058,7 +1059,7 @@ export default function NotebookEditor() {
 
   const [renameOpen, setRenameOpen] = useState(false);
   /** Which confirmation is on screen, if any. */
-  const [confirming, setConfirming] = useState<null | "archive" | "unarchive" | "delete" | "discard">(null);
+  const [confirming, setConfirming] = useState<null | "archive" | "unarchive" | "delete" | "discard" | "retract">(null);
   const [clearingPage, setClearingPage] = useState(false);
 
   const setArchived = useMutation({
@@ -1405,7 +1406,7 @@ export default function NotebookEditor() {
               className="h-7 shrink-0 px-2.5"
               icon={notebook.status === "published" ? <Check className="h-3 w-3" strokeWidth={2.5} /> : undefined}
             >
-              {notebook.status === "published" ? "Published" : "Draft"}
+              {notebook.status === "published" ? "Published" : notebook.retractedAt ? "Retracted" : "Draft"}
             </Chip>
           </div>
         </div>
@@ -1531,14 +1532,20 @@ export default function NotebookEditor() {
                 : "Nothing unsent right now — everything you've written is already with your students.",
               onClick: () => setConfirming("discard"),
             }] : []),
+            ...(notebook.status === "published" && (notebook.kind ?? "class") === "class" ? [{
+              label: "Retract from students",
+              icon: <Undo2 className="h-5 w-5" strokeWidth={2.5} />,
+              hint: "Takes it back from students. Their work and grades are kept, and publishing again gives it back.",
+              onClick: () => setConfirming("retract"),
+            }] : []),
             {
               label: "Delete notebook",
               icon: <Trash2 className="h-5 w-5" strokeWidth={2.5} />,
               danger: true,
               disabled: notebook.status === "published",
               hint: notebook.status === "published"
-                ? "Not while students have copies — archive it instead."
-                : "Gone for good. Only possible before it's published.",
+                ? "Retract it from students first."
+                : "Kept in Recently deleted on the class page for 30 days, then gone for good.",
               onClick: () => setConfirming("delete"),
             },
           ]}
@@ -1630,7 +1637,7 @@ export default function NotebookEditor() {
         />
       )}
 
-      {confirming === "delete" && (
+      {confirming === "delete" && ((notebook.kind ?? "class") !== "class" ? (
         <ConfirmModal
           title="Delete this notebook?"
           confirmLabel="Delete for good"
@@ -1638,17 +1645,22 @@ export default function NotebookEditor() {
           busy={deleteNotebook.isPending}
           onClose={() => setConfirming(null)}
           onConfirm={() => deleteNotebook.mutate()}
-          body={
-            <>
-              This deletes <span className="font-bold">{notebook.title}</span> and all
-              {" "}{livePages.length} page{livePages.length === 1 ? "" : "s"} in it. It cannot be
-              undone.
-              <div className="mt-2">
-                It hasn't been published, so no student has a copy to lose — but if you only want
-                it off the list, <span className="font-bold">archive it instead</span>.
-              </div>
-            </>
-          }
+          body={<>This deletes <span className="font-bold">{notebook.title}</span> and all {livePages.length} page{livePages.length === 1 ? "" : "s"} in it. It cannot be undone.</>}
+        />
+      ) : (
+        <DeleteNotebookDialog
+          notebookId={notebookId}
+          onClose={() => setConfirming(null)}
+          onDeleted={() => navigate(query.data ? `/classes/${query.data.notebook.classId}` : "/classes")}
+        />
+      ))}
+
+      {confirming === "retract" && (
+        <RetractNotebookModal
+          notebookId={notebookId}
+          title={notebook.title}
+          onClose={() => setConfirming(null)}
+          onDone={() => invalidate()}
         />
       )}
 

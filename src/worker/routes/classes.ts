@@ -239,7 +239,7 @@ app.get("/api/classes/:id", handler(async (c) => {
     .all();
   const notebooks = await db
     .prepare(
-      `SELECT n.id, n.title, n.status, n.page_count, n.updated_at, n.kind, n.owner_id, n.archived,
+      `SELECT n.id, n.title, n.status, n.page_count, n.updated_at, n.kind, n.owner_id, n.archived, n.retracted_at, n.last_published_at,
               u.name AS owner_name,
               n.accent_color, n.cover_key IS NOT NULL AS has_cover,
               p.id AS first_page_id, p.asset_key AS first_asset_key,

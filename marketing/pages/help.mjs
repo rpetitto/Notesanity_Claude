@@ -301,11 +301,17 @@ const BODY = () => `
          without ever being homework.`,
       ],
       [
-        "What's the difference between archiving and deleting?",
+        "What's the difference between archiving, retracting and deleting?",
         `Archiving puts something away and keeps everything: a notebook leaves the class, a class
          leaves everyone's list, and all the work inside stays exactly as it was. You can bring
-         either back. Deleting is permanent — which is why a notebook can only be deleted before
-         it's published, and deleting a class asks you to type its name first.`,
+         either back. <b>Retract from students</b>, in a published notebook's <b>…</b> menu, turns
+         it back into a draft: students stop seeing it and its assignments, and every answer and
+         grade is kept for when you publish it again. A published notebook has to be retracted
+         before it can be deleted. Deleting shows how many students have written in it and how
+         many assignments and grades go with it, and asks you to type the notebook's name. It then
+         waits in <b>Recently deleted</b> at the bottom of the class's Notebooks tab for 30 days,
+         where <b>Restore</b> brings it all back, before it's erased for good. Deleting a class
+         asks you to type its name and can't be undone.`,
       ],
       [
         "Can I print pages, or get them out as a PDF?",

@@ -38,6 +38,14 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 12, 2026",
+    "Take a notebook back from students, and delete one you've published.",
+    [
+      ["new", "<b>Retract a notebook from students.</b> A published notebook's <b>…</b> menu has <b>Retract from students</b>. It goes back to being a draft, so students stop seeing it and the assignments built from it, and every answer and grade is kept. Publish it again and they get it all back as they left it."],
+      ["new", "<b>Delete a notebook you've published.</b> Once it's retracted, <b>Delete</b> shows how many students have written in it and how many assignments and grades go with it, points you to any posts in Google Classroom to remove there, and asks you to type the notebook's name. For 30 days it waits in <b>Recently deleted</b> at the bottom of the class's Notebooks tab, where <b>Restore</b> brings it back with everything in it."],
+    ],
+  ],
+  [
     "December 11, 2026",
     "Students who join late can be given the work so far, the app moves quicker, the gradebook uses the whole screen, and fixes for long menus, the back button in Live, crowded answer boxes and saving an assignment.",
     [

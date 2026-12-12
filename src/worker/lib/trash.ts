@@ -63,6 +63,10 @@ function notebookParts(id: string): Part[] {
     { table: "field_values", where: `instance_id IN (${inst})`, params: [id] },
     { table: "assignments", where: "notebook_id = ?", params: [id] },
     { table: "submissions", where: "assignment_id IN (SELECT id FROM assignments WHERE notebook_id = ?)", params: [id] },
+    // Marks overruling the answer key hang off the assignment and would go
+    // with it by cascade, so they're captured to come back with it.
+    { table: "answer_marks", where: "assignment_id IN (SELECT id FROM assignments WHERE notebook_id = ?)", params: [id] },
+    { table: "notebook_shares", where: "notebook_id = ?", params: [id] },
   ];
 }
 
@@ -84,28 +88,34 @@ function userParts(id: string): Part[] {
   ];
 }
 
-async function record(kind: string, targetId: string, label: string, orgId: string | null, actorId: string, snap: Snapshot, detail = "") {
+async function record(kind: string, targetId: string, label: string, orgId: string | null, actorId: string, snap: Snapshot, detail = "", classId: string | null = null) {
   const id = uid();
   await storage.put(snapshotKey(id), JSON.stringify(snap), { contentType: "application/json" });
   await db
     .prepare(
-      `INSERT INTO trash (id, kind, target_id, label, org_id, deleted_by, deleted_at, purge_after, detail)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO trash (id, kind, target_id, label, org_id, deleted_by, deleted_at, purge_after, detail, class_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, kind, targetId, label, orgId, actorId, now(), new Date(Date.now() + TRASH_DAYS * 86_400_000).toISOString(), detail)
+    .bind(id, kind, targetId, label, orgId, actorId, now(), new Date(Date.now() + TRASH_DAYS * 86_400_000).toISOString(), detail, classId)
     .run();
   return id;
 }
 
-export async function trashNotebook(notebookId: string, actorId: string) {
+/**
+ * Move a notebook, with its students' work, assignments and grades, to the
+ * trash. `detail` is a line for whoever looks at the trash later — a teacher
+ * deleting from their class says what was in it, so the class's "Recently
+ * deleted" list can say what restoring would bring back.
+ */
+export async function trashNotebook(notebookId: string, actorId: string, detail = "") {
   const nb = await db
-    .prepare(`SELECT n.id, n.title, c.org_id FROM notebooks n LEFT JOIN classes c ON c.id = n.class_id WHERE n.id = ?`)
+    .prepare(`SELECT n.id, n.title, n.class_id, c.org_id FROM notebooks n LEFT JOIN classes c ON c.id = n.class_id WHERE n.id = ?`)
     .bind(notebookId)
-    .first<{ id: string; title: string; org_id: string | null }>();
+    .first<{ id: string; title: string; class_id: string | null; org_id: string | null }>();
   if (!nb) throw new HttpError(404, "Notebook not found");
   const parts = notebookParts(nb.id);
   const snap: Snapshot = { parts: await capture(parts), prefixes: [`notebooks/${nb.id}/`] };
-  const id = await record("notebook", nb.id, nb.title, nb.org_id, actorId, snap);
+  const id = await record("notebook", nb.id, nb.title, nb.org_id, actorId, snap, detail, nb.class_id);
   await remove(parts);
   return id;
 }
