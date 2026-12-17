@@ -43,6 +43,7 @@ const RELEASES = [
     [
       ["fixed", "<b>Open class settings</b> in a class card's <b>…</b> menu on the Classes page took you into the class without opening its settings. It now opens the settings as a popup over your list, so you can change the details, emoji, color or cover and carry on where you were."],
       ["better", "<b>Delete a class from its settings.</b> The bottom of <b>Class settings</b> has <b>Delete this class</b>, behind the same confirmation as before: it says what goes with the class and asks you to type its name."],
+      ["fixed", "<b>Grouping pages</b> in the notebook editor asks for the group name in a Notesanity box instead of the browser's grey one. It fills in the current group, suggests groups you already have, and offers <b>Ungroup</b> when you clear the name."],
     ],
   ],
   [
