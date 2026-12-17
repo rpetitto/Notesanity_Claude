@@ -38,6 +38,13 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 17, 2026",
+    "Class settings open right from your list of classes.",
+    [
+      ["fixed", "<b>Open class settings</b> in a class card's <b>…</b> menu on the Classes page took you into the class without opening its settings. It now opens the settings as a popup over your list, so you can change the details, emoji, color or cover and carry on where you were."],
+    ],
+  ],
+  [
     "December 12, 2026",
     "Take a notebook back from students, and delete one you've published.",
     [
