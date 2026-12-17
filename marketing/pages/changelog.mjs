@@ -38,6 +38,13 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 17, 2026",
+    "Shorter menus.",
+    [
+      ["better", "<b>Menus show just the name of each choice.</b> The explanation under every item is gone, so the &#8943; menus, right-click menus and your account menu read at a glance. On a computer, rest the pointer on a choice to see what it does."],
+    ],
+  ],
+  [
     "November 4, 2026",
     "Answer keys that check the work for you, the whole class's pages live on one screen, worksheets you can hand a colleague, and due dates for one student.",
     [

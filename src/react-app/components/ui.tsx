@@ -283,7 +283,10 @@ export interface MenuItem {
   icon?: ReactNode;
   onClick: () => void;
   disabled?: boolean;
-  /** A second line, for a choice whose consequence isn't obvious from its name. */
+  /**
+   * More about the choice, shown as a tooltip on hover. Menus show names only:
+   * a second line under every choice made each menu twice as long to read.
+   */
   hint?: string;
   /** Destructive: drawn in the warning red, and always placed last by the caller. */
   danger?: boolean;
@@ -419,22 +422,16 @@ export function Menu({
               type="button"
               role="menuitem"
               disabled={item.disabled}
+              title={item.hint}
               onClick={() => { setOpen(false); item.onClick(); }}
               className={cn(
-                "flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors",
+                "flex min-h-[48px] w-full items-center gap-2.5 px-4 py-2.5 text-left transition-colors",
                 "disabled:pointer-events-none disabled:opacity-45",
                 item.danger ? "text-[#a3341f] hover:bg-[#a3341f]/8" : "text-pine hover:bg-oat",
               )}
             >
-              {item.icon && <span className="mt-0.5 shrink-0">{item.icon}</span>}
-              <span className="min-w-0">
-                <span className="block font-display text-[17px] font-bold">{item.label}</span>
-                {item.hint && (
-                  <span className={cn("block text-[16px] leading-snug", item.danger ? "text-[#a3341f]/75" : "text-pine/65")}>
-                    {item.hint}
-                  </span>
-                )}
-              </span>
+              {item.icon && <span className="shrink-0">{item.icon}</span>}
+              <span className="min-w-0 font-display text-[17px] font-bold">{item.label}</span>
             </button>
           ))}
         </div>,

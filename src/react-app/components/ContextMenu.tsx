@@ -31,7 +31,7 @@ export type ContextEntry =
       disabled?: boolean;
       /** Shown quietly at the right, e.g. "⌘D". Decoration: the keys work anyway. */
       shortcut?: string;
-      /** A second, quieter line under the label. */
+      /** More about the entry, shown as a tooltip on hover; menus show names only. */
       hint?: string;
       /** A setting that is on or off: drawn with a check, announced as a checkbox. */
       checked?: boolean;
@@ -316,6 +316,7 @@ export function ContextMenuHost() {
             aria-checked={entry.checked}
             data-menu-focus
             disabled={entry.disabled}
+            title={entry.hint}
             onClick={run(entry.onSelect)}
             className={cn(
               "flex min-h-[48px] w-full items-center gap-2.5 px-4 py-2.5 text-left outline-none transition-colors",
@@ -335,7 +336,6 @@ export function ContextMenuHost() {
                   </span>
                 )}
               </span>
-              {entry.hint && <span className="block text-[15px] leading-snug text-pine/60">{entry.hint}</span>}
             </span>
             {entry.checked !== undefined && (
               <Check className={cn("h-5 w-5 shrink-0", entry.checked ? "opacity-100" : "opacity-0")} strokeWidth={3} aria-hidden />

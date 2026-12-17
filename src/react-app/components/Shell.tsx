@@ -165,10 +165,7 @@ function AccountMenu() {
             {offerUpgrade && (
               <a role="menuitem" href="/pricing" onClick={close} className={cn(item, "mb-1 py-2 bg-mint/25 hover:bg-mint/40 focus-visible:bg-mint/40")}>
                 <Sparkles className="h-5 w-5 shrink-0" strokeWidth={2.5} />
-                <span className="min-w-0 flex-1">
-                  Upgrade to Pro
-                  {plan?.beta && <span className="block text-[16px] font-normal leading-snug text-pine/70">Free for everyone during the beta</span>}
-                </span>
+                <span className="min-w-0 flex-1">Upgrade to Pro</span>
               </a>
             )}
             <Link role="menuitem" to="/settings" onClick={close} className={item}>
