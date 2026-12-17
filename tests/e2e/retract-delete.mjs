@@ -143,6 +143,15 @@ check("other teacher can't restore", (await status(async () => {
   await other("POST", `/api/classes/${cls.id}/trash/${t}/restore`);
 })) >= 403);
 
+// The main Notebooks page lists it too, and the class list didn't keep it.
+await p.goto(`${B}/notebooks`);
+await p.locator("[data-testid=recently-deleted]").waitFor();
+check("Notebooks page: Recently deleted lists it with its class", /Atoms unit/.test(await p.locator("[data-testid=recently-deleted]").innerText()) && /Period 3 Chemistry/.test(await p.locator("[data-testid=recently-deleted]").innerText()));
+await p.locator("[data-testid=recently-deleted]").scrollIntoViewIfNeeded();
+await p.screenshot({ path: `${SHOTS}/5b-notebooks-page-trash.png` });
+check("other teacher's Notebooks-page trash is empty", (await other("GET", "/api/my/trash")).items.length === 0);
+await p.goto(`${B}/classes/${cls.id}`);
+await p.locator("[data-testid=recently-deleted]").waitFor();
 await p.locator("[data-testid=recently-deleted]").getByRole("button", { name: /Restore/ }).click();
 await p.locator("a", { hasText: "Atoms unit" }).first().waitFor();
 check("restored onto the class list", await p.locator("a", { hasText: "Atoms unit" }).count() === 1);
@@ -163,6 +172,22 @@ await p.getByRole("button", { name: /More|Notebook actions|…/ }).first().click
 const editorRetract = await p.getByText("Retract from students").count();
 check("editor menu offers Retract", editorRetract > 0);
 if (editorRetract) await p.screenshot({ path: `${SHOTS}/7-editor-menu.png` });
+
+// Deleting from the editor: the class page it lands on must not still show it.
+await p.keyboard.press("Escape");
+await T("POST", `/api/notebooks/${nb}/retract`);
+await p.goto(`${B}/classes/${cls.id}`);
+await p.locator("a", { hasText: "Atoms unit" }).first().waitFor();
+await p.locator("a", { hasText: "Atoms unit" }).first().click();
+await p.getByText("Retracted", { exact: true }).first().waitFor();
+await p.getByRole("button", { name: /More|Notebook actions|…/ }).first().click().catch(() => {});
+await p.getByText("Delete notebook").first().click();
+const ed = p.getByRole("dialog");
+await ed.getByRole("textbox").fill("Atoms unit");
+await ed.getByRole("button", { name: /Delete notebook/ }).click();
+await p.waitForURL(`**/classes/${cls.id}`);
+await p.locator("[data-testid=recently-deleted]").waitFor();
+check("editor delete: class page doesn't still list it", await p.locator("a", { hasText: "Atoms unit" }).count() === 0);
 
 await b.close();
 const failed = results.filter((x) => !x).length;

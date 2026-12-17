@@ -1280,6 +1280,30 @@ app.get("/api/classes/:id/trash", handler(async (c) => {
   });
 }));
 
+/** Notebooks deleted in the last 30 days from every class the caller teaches. */
+app.get("/api/my/trash", handler(async (c) => {
+  const user = await requireUser(c);
+  const rows = await db
+    .prepare(
+      `SELECT t.id, t.label, t.detail, t.deleted_at, t.purge_after, t.class_id, cl.name AS class_name, u.name AS deleted_by_name
+         FROM trash t
+         JOIN classes cl ON cl.id = t.class_id
+         LEFT JOIN users u ON u.id = t.deleted_by
+        WHERE t.kind = 'notebook' AND t.restored_at IS NULL AND t.purged_at IS NULL
+          AND (cl.owner_id = ? OR EXISTS (SELECT 1 FROM enrollments e WHERE e.class_id = cl.id AND e.user_id = ? AND e.role = 'teacher' AND e.status = 'active'))
+        ORDER BY t.deleted_at DESC`,
+    )
+    .bind(user.id, user.id)
+    .all<any>();
+  return c.json({
+    items: (rows.results ?? []).map((r) => ({
+      id: r.id, title: r.label, detail: r.detail ?? "", deletedAt: r.deleted_at,
+      purgeAfter: r.purge_after, deletedBy: r.deleted_by_name ?? null,
+      classId: r.class_id, className: r.class_name,
+    })),
+  });
+}));
+
 /** Bring a deleted notebook back to its class, retracted, with everything it had. */
 app.post("/api/classes/:id/trash/:trashId/restore", handler(async (c) => {
   const classId = param(c, "id");

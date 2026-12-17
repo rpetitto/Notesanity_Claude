@@ -13,12 +13,23 @@
  */
 
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ExternalLink, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, ConfirmModal, Input, Modal } from "./ui";
 import { Spinner } from "./Shell";
 import { api } from "../lib/api";
+
+/**
+ * Every list a class notebook appears in. Lists are cached for 30 seconds, so
+ * without this a deleted notebook lingered on the class page and the
+ * Notebooks page until a refresh.
+ */
+export function notebookListsChanged(qc: QueryClient) {
+  for (const key of [["class"], ["classes"], ["teaching-notebooks"], ["my-trash"], ["assignments"], ["my-assignments"], ["notebook-assignments"]]) {
+    void qc.invalidateQueries({ queryKey: key });
+  }
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -39,9 +50,11 @@ export function RetractNotebookModal({ notebookId, title, onClose, onDone }: {
   onClose: () => void;
   onDone?: () => void;
 }) {
+  const qc = useQueryClient();
   const retract = useMutation({
     mutationFn: () => api.post(`/api/notebooks/${notebookId}/retract`),
     onSuccess: () => {
+      notebookListsChanged(qc);
       toast.success("Retracted. Students no longer see it, and their work is kept.");
       onDone?.();
       onClose();
@@ -82,6 +95,7 @@ export function DeleteNotebookDialog({ notebookId, onClose, onDeleted }: {
   onClose: () => void;
   onDeleted: () => void;
 }) {
+  const qc = useQueryClient();
   const [impact, setImpact] = useState<NotebookImpact | null>(null);
   const [typed, setTyped] = useState("");
   useEffect(() => {
@@ -96,7 +110,11 @@ export function DeleteNotebookDialog({ notebookId, onClose, onDeleted }: {
   const remove = useMutation({
     mutationFn: () => api.del(`/api/notebooks/${notebookId}${impact?.everPublished ? `?confirm=${encodeURIComponent(typed.trim())}` : ""}`),
     onSuccess: () => {
-      toast.success("Deleted. You can restore it from Recently deleted for 30 days.", { duration: 6000 });
+      // The notebook is gone from the server; drop it from the cache now so
+      // no screen shows it for even a moment, then refetch every list.
+      qc.removeQueries({ queryKey: ["notebook", notebookId] });
+      notebookListsChanged(qc);
+      toast.success("Deleted. Restore it from Recently deleted, on the class page or the Notebooks page, for 30 days.", { duration: 6000 });
       onDeleted();
     },
     onError: (e: Error) => toast.error(e.message, { duration: 8000 }),
@@ -192,24 +210,26 @@ export function DeleteNotebookDialog({ notebookId, onClose, onDeleted }: {
 
 interface TrashItem {
   id: string; title: string; detail: string; deletedAt: string; purgeAfter: string; deletedBy: string | null;
+  classId?: string; className?: string;
 }
 
 const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 
 /**
- * The class's "Recently deleted" list. Renders nothing when nothing has been
- * deleted, so it costs a class page no space until it matters.
+ * "Recently deleted": a class's own list on its Notebooks tab, or, with no
+ * class, every class the teacher teaches, on the main Notebooks page. Renders
+ * nothing when nothing has been deleted.
  */
-export function RecentlyDeleted({ classId }: { classId: string }) {
+export function RecentlyDeleted({ classId }: { classId?: string }) {
   const qc = useQueryClient();
   const q = useQuery({
-    queryKey: ["class", classId, "trash"],
-    queryFn: () => api.get<{ items: TrashItem[] }>(`/api/classes/${classId}/trash`),
+    queryKey: classId ? ["class", classId, "trash"] : ["my-trash"],
+    queryFn: () => api.get<{ items: TrashItem[] }>(classId ? `/api/classes/${classId}/trash` : "/api/my/trash"),
   });
   const restore = useMutation({
-    mutationFn: (trashId: string) => api.post(`/api/classes/${classId}/trash/${trashId}/restore`),
+    mutationFn: (t: TrashItem) => api.post(`/api/classes/${classId ?? t.classId}/trash/${t.id}/restore`),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["class", classId] });
+      notebookListsChanged(qc);
       toast.success("Restored as a draft. Publish it when you want students to have it again.", { duration: 6000 });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -218,17 +238,19 @@ export function RecentlyDeleted({ classId }: { classId: string }) {
   if (!items.length) return null;
   return (
     <section className="mt-8" data-testid="recently-deleted">
-      <h3 className="label-caps mb-2 text-pine/70">Recently deleted</h3>
+      <h3 className="label-caps mb-1 text-pine/70">Recently deleted</h3>
+      <p className="mb-2 text-[15px] text-pine/60">Kept for 30 days, then erased for good.</p>
       <div className="divide-y-2 divide-pine/10 rounded-[14px] border-[3px] border-pine/20 bg-white">
         {items.map((t) => (
           <div key={t.id} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="truncate font-display text-[16px] text-pine">{t.title}</div>
               <div className="text-[15px] text-pine/60">
+                {!classId && t.className ? `${t.className} · ` : ""}
                 {t.detail ? `${t.detail} · ` : ""}erased in {plural(daysLeft(t.purgeAfter), "day")}
               </div>
             </div>
-            <Button size="sm" variant="secondary" disabled={restore.isPending} onClick={() => restore.mutate(t.id)}>
+            <Button size="sm" variant="secondary" disabled={restore.isPending} onClick={() => restore.mutate(t)}>
               <RotateCcw className="h-4 w-4" strokeWidth={2.5} /> Restore
             </Button>
           </div>

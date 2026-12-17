@@ -8,6 +8,7 @@
  * template grows.
  */
 
+import { RecentlyDeleted } from "../components/NotebookLifecycle";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -392,6 +393,8 @@ export default function TeacherNotebooks() {
           </div>
         </div>
       )}
+
+      <RecentlyDeleted />
 
       {pushing && (
         <PushToClassesModal
