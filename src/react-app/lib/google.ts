@@ -181,11 +181,21 @@ export interface ClassroomCourse {
 
 export async function listCourses(): Promise<ClassroomCourse[]> {
   const token = await getToken(CLASSROOM_SCOPES);
-  const data = await gapi<{ courses?: ClassroomCourse[] }>(
-    "https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&teacherId=me&pageSize=50",
-    token,
-  );
-  return data.courses ?? [];
+  // Paged: one request stopped at 50, and Classroom may return fewer than the
+  // page size even when more remain, so follow nextPageToken to the end.
+  const out: ClassroomCourse[] = [];
+  let pageToken: string | undefined;
+  do {
+    const url = new URL("https://classroom.googleapis.com/v1/courses");
+    url.searchParams.set("courseStates", "ACTIVE");
+    url.searchParams.set("teacherId", "me");
+    url.searchParams.set("pageSize", "100");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const data = await gapi<{ courses?: ClassroomCourse[]; nextPageToken?: string }>(url.toString(), token);
+    out.push(...(data.courses ?? []));
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return out;
 }
 
 export interface ClassroomStudent {

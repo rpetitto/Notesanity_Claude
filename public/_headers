@@ -6,3 +6,13 @@
 # the 1 MB app bundle before it can start.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The same security set the Worker adds to everything it answers (entry.ts,
+# SECURITY_HEADERS) — marketing pages and the app shell are served from here
+# without reaching it. Keep the two lists in step.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
