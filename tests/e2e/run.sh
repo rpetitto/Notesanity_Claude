@@ -43,6 +43,7 @@ case "$SUITE" in
   subdomains)  node tests/e2e/subdomains.mjs "$URL" "$STATE" "$SHOTS" ;;   # server needs BASE_DOMAIN, see below
   class-settings) node tests/e2e/class-settings.mjs "$URL" "$SHOTS" ;;
   zoom-default) node tests/e2e/zoom-default.mjs "$URL" "$PDF" "$SHOTS" ;;
+  page-groups) node tests/e2e/page-groups.mjs "$URL" "$PDF" "$SHOTS" ;;
   perf)        node tests/e2e/perf.mjs "$URL" "${PERF_PDF:-$PDF}" "${PERF_OUT:-$SHOTS}" ;;   # timings, not a test
   demo)        node scripts/record-demo.mjs "$URL" public/media ;;   # the landing page's recording, not a test
   *) echo "unknown suite: $SUITE"; exit 2 ;;

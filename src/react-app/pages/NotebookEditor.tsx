@@ -41,7 +41,7 @@ import PushToClassesModal from "../components/PushToClassesModal";
 import { useBackTo } from "../lib/useBackTo";
 import { cn, formatDue, DEFAULT_ACCENT } from "../lib/utils";
 import GoogleIcon from "../components/GoogleIcon";
-import { confirmDialog } from "../components/ConfirmDialog";
+import { confirmDialog, promptDialog } from "../components/ConfirmDialog";
 
 /** Header controls share one height so a row of them lines up. */
 /** The header's three actions: a size that fits three across a phone, the full size from `sm`. */
@@ -1104,9 +1104,27 @@ export default function NotebookEditor() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const groupSelection = () => {
-    const name = window.prompt("Group name (leave blank to ungroup)")?.trim();
-    if (name === undefined) return;
+  const groupSelection = async () => {
+    const chosen = allPages.filter((p) => selection.has(p.id));
+    const current = new Set(chosen.map((p) => p.group_name ?? ""));
+    const shared = current.size === 1 ? [...current][0] : "";
+    const anyGrouped = chosen.some((p) => p.group_name);
+    const existing = [...new Set(allPages.map((p) => p.group_name).filter((g): g is string => !!g))];
+    const count = `${selection.size} page${selection.size === 1 ? "" : "s"}`;
+    const name = await promptDialog({
+      title: `Group ${count}`,
+      label: "Group name",
+      body: anyGrouped
+        ? "Pick a group or type a new name. Clear the name to take them out of their group."
+        : "Pick a group or type a new name.",
+      defaultValue: shared,
+      placeholder: "Part 1",
+      suggestions: existing,
+      maxLength: 80,
+      allowEmpty: anyGrouped,
+      confirmLabel: (v) => (v ? "Group" : "Ungroup"),
+    });
+    if (name === null) return;
     bulkPages.mutate({
       pageIds: Array.from(selection),
       action: name ? "group" : "ungroup",
