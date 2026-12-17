@@ -756,6 +756,57 @@ function CustomizeModal({
   );
 }
 
+/**
+ * Class settings opened from somewhere other than the class itself — the
+ * "Open class settings" item on a class card's menu on the Classes page.
+ *
+ * Fetches the class on its own (the same query the class page uses, so the
+ * cache is shared) and shows the same popup the class page's Customize button
+ * does, so the teacher stays where they were instead of being taken into the
+ * class. `onCoverChange` lets the caller refresh a cover it is showing.
+ */
+export function ClassSettingsModal({
+  classId,
+  onClose,
+  onCoverChange,
+}: {
+  classId: string;
+  onClose: () => void;
+  onCoverChange?: () => void;
+}) {
+  const [coverVersion, setCoverVersion] = useState(0);
+  const classQ = useQuery({
+    queryKey: ["class", classId],
+    queryFn: () => api.get<ClassResponse>(`/api/classes/${classId}`),
+  });
+
+  if (!classQ.data) {
+    return (
+      <Modal onClose={onClose} title="Class settings">
+        {classQ.error ? (
+          <p className="text-[16px] text-pine/70">
+            Couldn't load this class's settings. {(classQ.error as Error).message}
+          </p>
+        ) : (
+          <Spinner />
+        )}
+      </Modal>
+    );
+  }
+  return (
+    <CustomizeModal
+      classId={classId}
+      cls={classQ.data.class}
+      coverVersion={coverVersion}
+      bumpCover={() => {
+        setCoverVersion((v) => v + 1);
+        onCoverChange?.();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
 // ---------- student assignment card (also used by StudentHome's "My work" list) ----------
 
 /** Minimal shape a student-facing assignment card needs — both `/api/my/assignments`

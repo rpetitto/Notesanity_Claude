@@ -10,6 +10,7 @@ import { api, type ClassSummary } from "../lib/api";
 import { hasGoogleClientId, listCourses, listStudents, type ClassroomCourse } from "../lib/google";
 import { DEFAULT_ACCENT } from "../lib/utils";
 import GoogleIcon from "../components/GoogleIcon";
+import { ClassSettingsModal } from "./ClassView";
 
 /** `GET /api/classes` rows also carry `emoji` — declared locally since `ClassSummary`
  * (shared with other owners' code) doesn't yet. */
@@ -32,7 +33,7 @@ function useEscapeClose(active: boolean, onClose: () => void) {
   }, [active, onClose]);
 }
 
-function ClassCard({ cls, menu }: { cls: ClassRow; menu?: MenuItem[] }) {
+function ClassCard({ cls, menu, coverVersion = 0 }: { cls: ClassRow; menu?: MenuItem[]; coverVersion?: number }) {
   const accent = cls.accent_color || DEFAULT_ACCENT;
   return (
     <Link
@@ -46,7 +47,7 @@ function ClassCard({ cls, menu }: { cls: ClassRow; menu?: MenuItem[] }) {
             that looks like a failure and isn't one. */}
         {!!cls.has_cover && (
           <img
-            src={`/api/classes/${cls.id}/cover`}
+            src={`/api/classes/${cls.id}/cover${coverVersion ? `?v=${coverVersion}` : ""}`}
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
           />
@@ -272,7 +273,6 @@ function ClassroomCourses({ onDone }: { onDone: () => void }) {
 
 export default function TeacherHome() {
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const [showArchived, setShowArchived] = useState(false);
   const { data, isLoading, error } = useQuery({
     queryKey: ["classes", showArchived ? "archived" : "active"],
@@ -282,6 +282,9 @@ export default function TeacherHome() {
   const [newClassOpen, setNewClassOpen] = useState(false);
 
   const [confirming, setConfirming] = useState<ClassRow | null>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  /** Bumped when a cover changes in the settings popup, so the card's image reloads. */
+  const [coverVersion, setCoverVersion] = useState(0);
 
   const setArchived = useMutation({
     mutationFn: ({ classId, archived }: { classId: string; archived: boolean }) =>
@@ -298,7 +301,8 @@ export default function TeacherHome() {
    *
    * Deleting a class needs its name typed back, and a card in a grid is the
    * wrong place to ask for that — it belongs on the class itself, where the
-   * person has already navigated to the thing they mean. The menu points there.
+   * person has already navigated to the thing they mean. Settings open as a
+   * popup over this list; deleting stays on the class page's own menu.
    */
   const classMenu = (cls: ClassRow): MenuItem[] => [
     {
@@ -319,8 +323,10 @@ export default function TeacherHome() {
     {
       label: "Open class settings",
       icon: <Settings2 className="h-5 w-5" strokeWidth={2.5} />,
-      hint: "Details, cover, and deleting if it comes to that.",
-      onClick: () => navigate(`/classes/${cls.id}`),
+      hint: "Details, emoji, color and cover, right here.",
+      // A popup over the list, not a trip into the class: the teacher came to
+      // change a setting, and should land back where they were when it's done.
+      onClick: () => setSettingsFor(cls.id),
     },
   ];
 
@@ -370,7 +376,7 @@ export default function TeacherHome() {
       {!isLoading && !error && data && data.classes.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.classes.map((cls) => (
-            <ClassCard key={cls.id} cls={cls} menu={classMenu(cls)} />
+            <ClassCard key={cls.id} cls={cls} menu={classMenu(cls)} coverVersion={coverVersion} />
           ))}
         </div>
       )}
@@ -405,7 +411,15 @@ export default function TeacherHome() {
         />
       )}
 
-      {!newClassOpen && !confirming && <Tour place="home" />}
+      {settingsFor && (
+        <ClassSettingsModal
+          classId={settingsFor}
+          onClose={() => setSettingsFor(null)}
+          onCoverChange={() => setCoverVersion((v) => v + 1)}
+        />
+      )}
+
+      {!newClassOpen && !confirming && !settingsFor && <Tour place="home" />}
     </Shell>
   );
 }
