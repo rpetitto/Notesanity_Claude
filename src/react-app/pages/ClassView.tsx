@@ -479,7 +479,21 @@ function CustomizeModal({
   const [emoji, setEmoji] = useState(cls.emoji ?? "");
   const [color, setColor] = useState(cls.accent_color || DEFAULT_ACCENT);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  useEscapeClose(onClose);
+  const navigate = useNavigate();
+  /** The typed-name confirmation, shown in place of the settings while open. */
+  const [deleting, setDeleting] = useState(false);
+  // Escape on the confirmation steps back to the settings rather than closing both.
+  useEscapeClose(deleting ? () => setDeleting(false) : onClose);
+  const deleteClass = useMutation({
+    mutationFn: () => api.del(`/api/classes/${classId}?confirm=${encodeURIComponent(cls.name)}`),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["classes"] });
+      toast.success("Class deleted");
+      onClose();
+      navigate("/classes");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   /**
    * The written details, saved together on one button rather than per field.
@@ -593,6 +607,17 @@ function CustomizeModal({
     </div>
   );
 
+  if (deleting) {
+    return (
+      <DeleteClassModal
+        name={cls.name}
+        busy={deleteClass.isPending}
+        onClose={() => setDeleting(false)}
+        onConfirm={() => deleteClass.mutate()}
+      />
+    );
+  }
+
   return (
     <Modal onClose={onClose} title="Class settings">
       {/* Two tabs rather than one long scroll. They are also two different
@@ -641,6 +666,18 @@ function CustomizeModal({
         >
           {saveDetails.isPending ? "Saving…" : "Save details"}
         </Button>
+        {/* Last and set apart, so it is never the button a hurried tap finds.
+            It only opens the typed-name confirmation; nothing goes yet. */}
+        <div className="mt-6 border-t-2 border-pine/10 pt-4">
+          <button
+            type="button"
+            onClick={() => setDeleting(true)}
+            className="flex min-h-[44px] items-center gap-2 rounded-full px-3 font-display text-[16px] text-[#a3341f] hover:bg-[#a3341f]/8"
+          >
+            <Trash2 className="h-4 w-4" strokeWidth={2.5} />
+            Delete this class
+          </button>
+        </div>
       </div>
 
       <div className={cn(tab === "style" ? "" : "hidden")}>

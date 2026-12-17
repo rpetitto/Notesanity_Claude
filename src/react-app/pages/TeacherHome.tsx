@@ -302,7 +302,8 @@ export default function TeacherHome() {
    * Deleting a class needs its name typed back, and a card in a grid is the
    * wrong place to ask for that — it belongs on the class itself, where the
    * person has already navigated to the thing they mean. Settings open as a
-   * popup over this list; deleting stays on the class page's own menu.
+   * popup over this list, and deleting is at the foot of that popup, behind
+   * the same typed-name confirmation the class page uses.
    */
   const classMenu = (cls: ClassRow): MenuItem[] => [
     {
@@ -323,7 +324,7 @@ export default function TeacherHome() {
     {
       label: "Open class settings",
       icon: <Settings2 className="h-5 w-5" strokeWidth={2.5} />,
-      hint: "Details, emoji, color and cover, right here.",
+      hint: "Details, emoji, color, cover, and deleting if it comes to that.",
       // A popup over the list, not a trip into the class: the teacher came to
       // change a setting, and should land back where they were when it's done.
       onClick: () => setSettingsFor(cls.id),

@@ -71,6 +71,43 @@ await card.locator("text=PTO Notesanity Class").click();
 await p.waitForURL(`**/classes/${cls.id}`);
 check("card click still opens the class", new URL(p.url()).pathname === `/classes/${cls.id}`);
 
+// Delete from the popup on the Classes page.
+const doomed = (await T("POST", "/api/classes", { name: "Old Elective" })).class;
+await p.goto(`${B}/classes`);
+await p.getByText("Old Elective").first().waitFor();
+await p.locator("a", { hasText: "Old Elective" }).first().getByRole("button").last().click();
+await p.getByText("Open class settings").click();
+await p.getByRole("button", { name: "Delete this class" }).click();
+await p.getByText("Delete this class?").waitFor();
+const goBtn = p.getByRole("button", { name: "Delete for good" });
+check("delete needs the name typed", await goBtn.isDisabled());
+await p.screenshot({ path: `${SHOTS}/4-delete-confirm.png` });
+await p.keyboard.press("Escape");
+await p.getByText("Class settings").waitFor();
+check("Escape on the confirmation goes back to settings", await p.getByText("Delete this class?").count() === 0);
+await p.getByRole("button", { name: "Delete this class" }).click();
+await p.locator("#del-class").fill("old elective");
+await goBtn.click();
+await p.getByText("Class deleted").waitFor();
+await p.waitForTimeout(300);
+check("deleted from the popup, popup closed", await p.getByRole("dialog").count() === 0);
+check("class gone from the list", await p.getByText("Old Elective").count() === 0);
+check("still on Classes", new URL(p.url()).pathname === "/classes");
+const gone = await fetch(`${B}/api/classes/${doomed.id}`, { headers: { cookie } });
+check("server agrees it's gone", gone.status === 404 || gone.status === 403, String(gone.status));
+
+// Delete from the class page's own Customize popup lands on Classes.
+const doomed2 = (await T("POST", "/api/classes", { name: "Summer Bridge" })).class;
+await p.goto(`${B}/classes/${doomed2.id}`);
+await p.getByRole("button", { name: "Customize" }).click();
+await p.getByRole("button", { name: "Delete this class" }).click();
+await p.locator("#del-class").fill("Summer Bridge");
+await p.getByRole("button", { name: "Delete for good" }).click();
+await p.waitForURL(`${B}/classes`);
+await p.getByText("Class deleted").waitFor();
+check("class page: delete from popup lands on Classes", new URL(p.url()).pathname === "/classes");
+check("class page: class gone from list", await p.getByText("Summer Bridge").count() === 0);
+
 await b.close();
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
