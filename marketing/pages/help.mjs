@@ -280,8 +280,10 @@ const BODY = () => `
         "What's the difference between archiving and deleting?",
         `Archiving puts something away and keeps everything: a notebook leaves the class, a class
          leaves everyone's list, and all the work inside stays exactly as it was. You can bring
-         either back. Deleting is permanent — which is why a notebook can only be deleted before
-         it's published, and deleting a class asks you to type its name first.`,
+         either back. Deleting takes the work with it. Deleting a notebook students have used shows
+         you how many students' work and grades go too, and asks you to tick that you mean it; only
+         the teacher who made it, the class's owner or your school's admin can do that, and if it was
+         a mistake we can bring it back within 30 days. Deleting a class asks you to type its name first.`,
       ],
       [
         "Can I print pages, or get them out as a PDF?",

@@ -7,6 +7,7 @@ import { deleteInk, inkKey, MAX_LAYER_BYTES } from "../lib/ink";
 import type { LibraryField } from "../lib/page-library";
 import { requireNotebookRoom, requirePlan } from "../lib/plans";
 import { childrenInClass } from "../lib/family";
+import { TRASH_DAYS, trashNotebook } from "../lib/trash";
 import { MAX_TEMPLATE_PAGES, TEMPLATES, templateFor } from "../lib/templates";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -1164,24 +1165,72 @@ app.patch("/api/notebooks/:id", handler(async (c) => {
  * is what they almost always meant anyway. Archiving keeps every stroke and
  * can be undone; this cannot.
  */
-app.delete("/api/notebooks/:id", handler(async (c) => {
-  const { nb, isTeacher } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
+/**
+ * What deleting a class notebook would take with it, for the confirmation:
+ * the students who have a copy with something in it, and the assignments
+ * (with their grades) built on it.
+ */
+async function deleteImpact(nbId: string) {
+  const row = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(DISTINCT i.id) FROM instances i
+           WHERE i.notebook_id = ?
+             AND (EXISTS (SELECT 1 FROM layers l WHERE l.instance_id = i.id AND l.kind = 'student' AND (l.byte_length > 0 OR l.data <> ''))
+               OR EXISTS (SELECT 1 FROM field_values v WHERE v.instance_id = i.id AND (TRIM(v.value) <> '' OR v.asset_key IS NOT NULL)))) AS students,
+         (SELECT COUNT(*) FROM assignments WHERE notebook_id = ?) AS assignments,
+         (SELECT COUNT(*) FROM submissions s JOIN assignments a ON a.id = s.assignment_id
+           WHERE a.notebook_id = ? AND s.graded_at IS NOT NULL) AS grades`,
+    )
+    .bind(nbId, nbId, nbId)
+    .first<{ students: number; assignments: number; grades: number }>();
+  return { students: row?.students ?? 0, assignments: row?.assignments ?? 0, grades: row?.grades ?? 0 };
+}
+
+/**
+ * Who may delete a notebook students have used: whoever made it, the class's
+ * owner, or the school's admin. A co-teacher can archive it, which loses
+ * nothing, but not take everyone's work with it.
+ */
+async function mayDeleteUsed(nb: any, user: any) {
+  if (nb.owner_id === user.id) return true;
+  const cls = await db.prepare(`SELECT owner_id, org_id FROM classes WHERE id = ?`).bind(nb.class_id).first<{ owner_id: string; org_id: string }>();
+  if (cls?.owner_id === user.id) return true;
+  return !!user.is_admin && cls?.org_id === user.org_id;
+}
+
+app.get("/api/notebooks/:id/delete-impact", handler(async (c) => {
+  const { nb } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
   if (nb.kind !== "class") throw new HttpError(400, "That isn't a class notebook");
-  if (nb.status === "published" || nb.last_published_at) {
-    throw new HttpError(
-      409,
-      "This notebook has been published to students, so deleting it would delete their work too. Archive it instead.",
-    );
+  return c.json({ ...(await deleteImpact(nb.id)), published: nb.status === "published" || !!nb.last_published_at, restorableDays: TRASH_DAYS });
+}));
+
+/**
+ * Delete a class notebook.
+ *
+ * One that no student has ever had and no assignment is built on goes at
+ * once. One that has been published, or carries assignments, takes students'
+ * work and grades with it, so it needs `?confirm=work` (the confirmation the
+ * teacher saw named what goes) and goes to the trash rather than away: kept
+ * whole for 30 days, and put back from the admin console if it was a mistake.
+ */
+app.delete("/api/notebooks/:id", handler(async (c) => {
+  const { nb, user } = requireNotebookTeacher(await notebookAccess(c, param(c, "id")));
+  if (nb.kind !== "class") throw new HttpError(400, "That isn't a class notebook");
+  const impact = await deleteImpact(nb.id);
+  const used = nb.status === "published" || !!nb.last_published_at || impact.assignments > 0;
+  if (!used) {
+    await deleteNotebookCascade(nb.id);
+    return c.json({ ok: true });
   }
-  const assignments = await db
-    .prepare(`SELECT COUNT(*) AS n FROM assignments WHERE notebook_id = ?`)
-    .bind(nb.id)
-    .first<{ n: number }>();
-  if ((assignments?.n ?? 0) > 0) {
-    throw new HttpError(409, "An assignment is built from this notebook. Delete the assignment first, or archive the notebook.");
+  if (!(await mayDeleteUsed(nb, user))) {
+    throw new HttpError(403, "Only the teacher who made this notebook, the class's owner or your school's admin can delete it. You can archive it to hide it from students.");
   }
-  await deleteNotebookCascade(nb.id);
-  return c.json({ ok: true });
+  if (c.req.query("confirm") !== "work") {
+    throw new HttpError(409, "Deleting this notebook deletes students' work and grades too. Confirm that first.");
+  }
+  const trashId = await trashNotebook(nb.id, user.id);
+  return c.json({ ok: true, trashId, restorableDays: TRASH_DAYS });
 }));
 
 const MAX_COVER_BYTES = 4 * 1024 * 1024;

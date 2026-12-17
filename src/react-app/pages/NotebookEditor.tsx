@@ -29,6 +29,7 @@ import PageLibraryModal from "../components/PageLibraryModal";
 import { AiPageDesigner } from "../components/AiPageDesigner";
 import { ExportPagesDialog } from "../components/ExportPagesDialog";
 import { ShareCopyDialog } from "../components/ShareCopyDialog";
+import { DeleteNotebookDialog } from "../components/DeleteNotebookDialog";
 import { useSession } from "../lib/session";
 import { emptyLayer, markRefAt, parseLayer, PEN_COLORS, serializeLayer, TEACHER_COLORS, type LayerData, type MarkRef } from "../lib/ink";
 import { usePinchZoom } from "../lib/usePinchZoom";
@@ -1019,10 +1020,17 @@ export default function NotebookEditor() {
   });
 
   const deleteNotebook = useMutation({
-    mutationFn: () => api.del(isTemplate ? `/api/templates/${notebookId}` : `/api/notebooks/${notebookId}`),
+    // Class notebooks go through DeleteNotebookDialog; every other kind has its own route.
+    mutationFn: () => api.del(
+      isTemplate ? `/api/templates/${notebookId}`
+        : query.data?.notebook.kind === "personal" ? `/api/my/personal-notebooks/${notebookId}`
+        : query.data?.notebook.kind === "student" ? `/api/classes/${query.data.notebook.classId}/my-notebooks/${notebookId}`
+        : `/api/notebooks/${notebookId}`,
+    ),
     onSuccess: () => {
       toast.success("Notebook deleted");
-      navigate(query.data ? `/classes/${query.data.notebook.classId}` : "/classes");
+      // A template or someone's own notebook belongs to no class page; home is "/" for every role.
+      navigate(isTemplate ? "/notebooks" : "/");
     },
     // The refusal names archiving as the thing they probably wanted, so it
     // gets long enough on screen to be read rather than glimpsed.
@@ -1458,7 +1466,7 @@ export default function NotebookEditor() {
               onClick: () => setAppearanceOpen(true),
             },
             {
-              label: notebook.archived ? "Bring back to the class" : "Archive",
+              label: notebook.archived ? "Bring back to the class" : "Archive (hide from students)",
               icon: notebook.archived
                 ? <RotateCcw className="h-5 w-5" strokeWidth={2.5} />
                 : <Archive className="h-5 w-5" strokeWidth={2.5} />,
@@ -1481,10 +1489,9 @@ export default function NotebookEditor() {
               label: "Delete notebook",
               icon: <Trash2 className="h-5 w-5" strokeWidth={2.5} />,
               danger: true,
-              disabled: notebook.status === "published",
               hint: notebook.status === "published"
-                ? "Not while students have copies — archive it instead."
-                : "Gone for good. Only possible before it's published.",
+                ? "Deletes students' work in it too — you'll be shown how much first."
+                : "Gone for good.",
               onClick: () => setConfirming("delete"),
             },
           ]}
@@ -1576,7 +1583,22 @@ export default function NotebookEditor() {
         />
       )}
 
-      {confirming === "delete" && (
+      {confirming === "delete" && (notebook.kind ?? "class") === "class" && (
+        <DeleteNotebookDialog
+          notebookId={notebookId}
+          title={notebook.title}
+          pageCount={livePages.length}
+          onClose={() => setConfirming(null)}
+          onArchiveInstead={() => setConfirming("archive")}
+          onDeleted={() => {
+            setConfirming(null);
+            qc.invalidateQueries({ queryKey: ["teaching-notebooks"] });
+            navigate(query.data ? `/classes/${query.data.notebook.classId}` : "/classes");
+          }}
+        />
+      )}
+
+      {confirming === "delete" && (notebook.kind ?? "class") !== "class" && (
         <ConfirmModal
           title="Delete this notebook?"
           confirmLabel="Delete for good"
@@ -1589,10 +1611,11 @@ export default function NotebookEditor() {
               This deletes <span className="font-bold">{notebook.title}</span> and all
               {" "}{livePages.length} page{livePages.length === 1 ? "" : "s"} in it. It cannot be
               undone.
-              <div className="mt-2">
-                It hasn't been published, so no student has a copy to lose — but if you only want
-                it off the list, <span className="font-bold">archive it instead</span>.
-              </div>
+              {isTemplate && (
+                <div className="mt-2">
+                  Classes you pushed it to keep their own copies, and their students' work.
+                </div>
+              )}
             </>
           }
         />

@@ -63,6 +63,10 @@ function notebookParts(id: string): Part[] {
     { table: "field_values", where: `instance_id IN (${inst})`, params: [id] },
     { table: "assignments", where: "notebook_id = ?", params: [id] },
     { table: "submissions", where: "assignment_id IN (SELECT id FROM assignments WHERE notebook_id = ?)", params: [id] },
+    // Marks against answer keys, so a restored assignment checks the way it did.
+    { table: "answer_marks", where: "assignment_id IN (SELECT id FROM assignments WHERE notebook_id = ?)", params: [id] },
+    // A share link stops working while the notebook is gone, and works again if it comes back.
+    { table: "notebook_shares", where: "notebook_id = ?", params: [id] },
   ];
 }
 

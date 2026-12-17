@@ -39,8 +39,9 @@ const release = (date, summary, items) => `
 const RELEASES = [
   [
     "December 17, 2026",
-    "Shorter menus.",
+    "Shorter menus, and a published notebook can be deleted.",
     [
+      ["better", "<b>You can delete a notebook your class has used.</b> Before, a notebook could only be deleted before it was published. Now <b>Delete notebook</b> shows how many students' work, assignments and grades go with it, and deletes once you tick that you mean it. Only the teacher who made it, the class's owner or your school's admin can. To take a notebook away from students and keep everything, <b>Archive</b> still does that, and the menu now says so. A deleted notebook can be brought back within 30 days if you ask us."],
       ["better", "<b>Menus show just the name of each choice.</b> The explanation under every item is gone, so the &#8943; menus, right-click menus and your account menu read at a glance. On a computer, rest the pointer on a choice to see what it does."],
     ],
   ],
