@@ -480,10 +480,22 @@ function CustomizeModal({
   const [color, setColor] = useState(cls.accent_color || DEFAULT_ACCENT);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const navigate = useNavigate();
-  /** The typed-name confirmation, shown in place of the settings while open. */
-  const [deleting, setDeleting] = useState(false);
-  // Escape on the confirmation steps back to the settings rather than closing both.
-  useEscapeClose(deleting ? () => setDeleting(false) : onClose);
+  /** A confirmation shown in place of the settings while open. */
+  const [step, setStep] = useState<null | "archive" | "delete">(null);
+  // Escape on a confirmation steps back to the settings rather than closing both.
+  useEscapeClose(step ? () => setStep(null) : onClose);
+  const setArchived = useMutation({
+    mutationFn: (archived: boolean) => api.patch(`/api/classes/${classId}`, { archived }),
+    onSuccess: async (_r, archived) => {
+      await invalidate();
+      toast.success(archived ? "Class archived" : "Class is back");
+      if (archived) {
+        onClose();
+        navigate("/classes");
+      }
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const deleteClass = useMutation({
     mutationFn: () => api.del(`/api/classes/${classId}?confirm=${encodeURIComponent(cls.name)}`),
     onSuccess: async () => {
@@ -607,13 +619,35 @@ function CustomizeModal({
     </div>
   );
 
-  if (deleting) {
+  if (step === "delete") {
     return (
       <DeleteClassModal
         name={cls.name}
         busy={deleteClass.isPending}
-        onClose={() => setDeleting(false)}
+        onClose={() => setStep(null)}
         onConfirm={() => deleteClass.mutate()}
+      />
+    );
+  }
+  if (step === "archive") {
+    return (
+      <ConfirmModal
+        title="Archive this class?"
+        confirmLabel="Archive the class"
+        busy={setArchived.isPending}
+        onClose={() => setStep(null)}
+        onConfirm={() => setArchived.mutate(true)}
+        body={
+          <>
+            <span className="font-bold">{cls.name}</span> comes off your list, and its
+            notebooks, assignments and grades go with it.
+            <div className="mt-2">
+              Your students keep read-only access from their own{" "}
+              <span className="font-bold">Archived classes</span> section. Nothing is deleted, and
+              you can bring the whole class back.
+            </div>
+          </>
+        }
       />
     );
   }
@@ -666,12 +700,24 @@ function CustomizeModal({
         >
           {saveDetails.isPending ? "Saving…" : "Save details"}
         </Button>
-        {/* Last and set apart, so it is never the button a hurried tap finds.
-            It only opens the typed-name confirmation; nothing goes yet. */}
-        <div className="mt-6 border-t-2 border-pine/10 pt-4">
+        {/* Last and set apart, so they are never the button a hurried tap
+            finds. Archive asks first and Delete wants the name typed; bringing
+            an archived class back costs nothing, so it just happens. */}
+        <div className="mt-6 flex flex-wrap gap-2 border-t-2 border-pine/10 pt-4">
           <button
             type="button"
-            onClick={() => setDeleting(true)}
+            disabled={setArchived.isPending}
+            onClick={() => (cls.archived ? setArchived.mutate(false) : setStep("archive"))}
+            className="flex min-h-[44px] items-center gap-2 rounded-full px-3 font-display text-[16px] text-pine hover:bg-pine/8 disabled:opacity-60"
+          >
+            {cls.archived
+              ? <RotateCcw className="h-4 w-4" strokeWidth={2.5} />
+              : <Archive className="h-4 w-4" strokeWidth={2.5} />}
+            {cls.archived ? "Bring the class back" : "Archive this class"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setStep("delete")}
             className="flex min-h-[44px] items-center gap-2 rounded-full px-3 font-display text-[16px] text-[#a3341f] hover:bg-[#a3341f]/8"
           >
             <Trash2 className="h-4 w-4" strokeWidth={2.5} />

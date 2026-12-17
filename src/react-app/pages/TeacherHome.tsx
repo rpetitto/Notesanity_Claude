@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { Archive, ArrowLeft, Plus, RotateCcw, Settings2, Users, BookOpen } from "lucide-react";
+import { Archive, ArrowLeft, Plus, Settings2, Users, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 import Shell, { EmptyState, ErrorNote, Spinner } from "../components/Shell";
 import Tour from "../components/Tour";
-import { Button, ConfirmModal, Input, Label, Menu, Modal, type MenuItem } from "../components/ui";
+import { Button, Input, Label, Menu, Modal, type MenuItem } from "../components/ui";
 import { api, type ClassSummary } from "../lib/api";
 import { hasGoogleClientId, listCourses, listStudents, type ClassroomCourse } from "../lib/google";
 import { DEFAULT_ACCENT } from "../lib/utils";
@@ -272,7 +272,6 @@ function ClassroomCourses({ onDone }: { onDone: () => void }) {
 }
 
 export default function TeacherHome() {
-  const qc = useQueryClient();
   const [showArchived, setShowArchived] = useState(false);
   const { data, isLoading, error } = useQuery({
     queryKey: ["classes", showArchived ? "archived" : "active"],
@@ -281,52 +280,18 @@ export default function TeacherHome() {
   });
   const [newClassOpen, setNewClassOpen] = useState(false);
 
-  const [confirming, setConfirming] = useState<ClassRow | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   /** Bumped when a cover changes in the settings popup, so the card's image reloads. */
   const [coverVersion, setCoverVersion] = useState(0);
 
-  const setArchived = useMutation({
-    mutationFn: ({ classId, archived }: { classId: string; archived: boolean }) =>
-      api.patch(`/api/classes/${classId}`, { archived }),
-    onSuccess: async (_r, { archived }) => {
-      await qc.invalidateQueries({ queryKey: ["classes"] });
-      toast.success(archived ? "Class archived" : "Class is back");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   /**
-   * Archiving is offered here; deleting is not.
-   *
-   * Deleting a class needs its name typed back, and a card in a grid is the
-   * wrong place to ask for that — it belongs on the class itself, where the
-   * person has already navigated to the thing they mean. Settings open as a
-   * popup over this list, and deleting is at the foot of that popup, behind
-   * the same typed-name confirmation the class page uses.
+   * Just the one item, and no descriptions: archiving and deleting live in
+   * the settings popup, each behind its own confirmation.
    */
   const classMenu = (cls: ClassRow): MenuItem[] => [
     {
-      label: cls.archived ? "Bring the class back" : "Archive class",
-      icon: cls.archived
-        ? <RotateCcw className="h-5 w-5" strokeWidth={2.5} />
-        : <Archive className="h-5 w-5" strokeWidth={2.5} />,
-      hint: cls.archived
-        ? "Back on everyone's list, and writable again."
-        : "Its notebooks and assignments go too. Students keep read-only access.",
-      // Bringing one back is reversible and costs nothing, so it just happens.
-      // Archiving changes what a roomful of students can see, so it asks.
-      onClick: () =>
-        cls.archived
-          ? setArchived.mutate({ classId: cls.id, archived: false })
-          : setConfirming(cls),
-    },
-    {
       label: "Open class settings",
       icon: <Settings2 className="h-5 w-5" strokeWidth={2.5} />,
-      hint: "Details, emoji, color, cover, and deleting if it comes to that.",
-      // A popup over the list, not a trip into the class: the teacher came to
-      // change a setting, and should land back where they were when it's done.
       onClick: () => setSettingsFor(cls.id),
     },
   ];
@@ -386,31 +351,6 @@ export default function TeacherHome() {
 
       {/* Only while nothing else is open: a spotlight over a modal would ring
           the form rather than the button the step is talking about. */}
-      {confirming && (
-        <ConfirmModal
-          title="Archive this class?"
-          confirmLabel="Archive the class"
-          busy={setArchived.isPending}
-          onClose={() => setConfirming(null)}
-          onConfirm={() =>
-            setArchived.mutate(
-              { classId: confirming.id, archived: true },
-              { onSettled: () => setConfirming(null) },
-            )
-          }
-          body={
-            <>
-              <span className="font-bold">{confirming.name}</span> comes off your list, and its
-              notebooks, assignments and grades go with it.
-              <div className="mt-2">
-                Your students keep read-only access from their own{" "}
-                <span className="font-bold">Archived classes</span> section. Nothing is deleted, and
-                you can bring the whole class back.
-              </div>
-            </>
-          }
-        />
-      )}
 
       {settingsFor && (
         <ClassSettingsModal
@@ -420,7 +360,7 @@ export default function TeacherHome() {
         />
       )}
 
-      {!newClassOpen && !confirming && !settingsFor && <Tour place="home" />}
+      {!newClassOpen && !settingsFor && <Tour place="home" />}
     </Shell>
   );
 }

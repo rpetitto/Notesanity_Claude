@@ -42,6 +42,8 @@ await p.getByText("PTO Notesanity Class").first().waitFor();
 const card = p.locator("a", { hasText: "PTO Notesanity Class" }).first();
 await card.getByRole("button").last().click();
 await p.getByText("Open class settings").waitFor();
+check("card menu: no Archive item", await p.getByRole("menuitem", { name: /archive/i }).count() === 0 && await p.getByText("Archive class").count() === 0);
+check("card menu: no descriptions", await p.getByText("Details, emoji").count() === 0);
 await p.screenshot({ path: `${SHOTS}/1-menu.png` });
 await p.getByText("Open class settings").click();
 
@@ -70,6 +72,30 @@ check("still on the Classes page after closing", new URL(p.url()).pathname === "
 await card.locator("text=PTO Notesanity Class").click();
 await p.waitForURL(`**/classes/${cls.id}`);
 check("card click still opens the class", new URL(p.url()).pathname === `/classes/${cls.id}`);
+
+// Archive from the popup, then bring it back from the Archived list.
+const arch = (await T("POST", "/api/classes", { name: "Spring Seminar" })).class;
+await p.goto(`${B}/classes`);
+await p.getByText("Spring Seminar").first().waitFor();
+await p.locator("a", { hasText: "Spring Seminar" }).first().getByRole("button").last().click();
+await p.getByText("Open class settings").click();
+await p.getByRole("button", { name: "Archive this class" }).click();
+await p.getByText("Archive this class?").waitFor();
+await p.screenshot({ path: `${SHOTS}/5-archive-confirm.png` });
+await p.getByRole("button", { name: "Archive the class" }).click();
+await p.getByText("Class archived").waitFor();
+await p.waitForTimeout(300);
+check("archive: popup closed, class off the list", await p.getByRole("dialog").count() === 0 && await p.getByText("Spring Seminar").count() === 0);
+check("archive: server agrees", !!(await T("GET", `/api/classes/${arch.id}`)).class.archived);
+await p.getByRole("button", { name: "Archived" }).click();
+await p.getByText("Spring Seminar").first().waitFor();
+await p.locator("a", { hasText: "Spring Seminar" }).first().getByRole("button").last().click();
+await p.getByText("Open class settings").click();
+await p.getByRole("button", { name: "Bring the class back" }).click();
+await p.getByText("Class is back").waitFor();
+check("bring back from the popup", !(await T("GET", `/api/classes/${arch.id}`)).class.archived);
+await p.keyboard.press("Escape");
+await p.getByRole("button", { name: "Back to my classes" }).click();
 
 // Delete from the popup on the Classes page.
 const doomed = (await T("POST", "/api/classes", { name: "Old Elective" })).class;
