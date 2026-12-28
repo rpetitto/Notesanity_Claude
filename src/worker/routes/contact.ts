@@ -5,8 +5,12 @@
  * app is behind a session, and this one has to accept a stranger's POST without
  * becoming a way to send mail through us or to fill the database with junk.
  *
- * Three things do that work, in order of how much they catch:
+ * Four things do that work:
  *
+ *  - A bot check, Cloudflare Turnstile: the page gets a one-use token for a
+ *    visitor who looks like a person, and nothing is stored or sent without
+ *    one. Someone it wrongly stops is told so and given our address, never
+ *    thanked for a message we didn't keep.
  *  - A honeypot field real people never see and never fill.
  *  - A per-address cooldown, so a script cannot loop on one submission.
  *  - Fixed recipients. The message always goes to support@; nothing a submitter
@@ -29,6 +33,8 @@
 
 import { app, db } from "../platform";
 import { email as mailer } from "../platform/email";
+import { currentEnv } from "../platform/context";
+import { TURNSTILE_SITE_KEY } from "../../shared/turnstile.mjs";
 import { handler, now, uid, HttpError, throttle } from "../lib/session";
 
 /** Long enough to stop a loop, short enough that a real correction isn't blocked. */
@@ -49,6 +55,7 @@ const PROBLEMS = {
   name: [400, "Please tell us your name."],
   email: [400, "That doesn't look like an email address."],
   wait: [429, "We've just received a message from you — give us a moment to read that one."],
+  check: [403, "We couldn't confirm you're a person, so your message hasn't been sent."],
   unreadable: [400, "We couldn't read that message. Try again, or email us directly."],
 } as const;
 type Problem = keyof typeof PROBLEMS;
@@ -59,14 +66,56 @@ class ContactProblem extends HttpError {
   }
 }
 
+const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+/** Verdicts about the visitor's token. Any other error code is a fault in our setup or theirs. */
+const TOKEN_REFUSED = new Set(["missing-input-response", "invalid-input-response", "timeout-or-duplicate"]);
+
+interface Visitor {
+  ip: string | undefined;
+  /** The host they were on. */
+  host: string;
+}
+
+/**
+ * Whether the bot check passed. A missing or refused token fails. Trouble that
+ * isn't the visitor's doing (no secret set, a wrong secret, Cloudflare not
+ * answering) passes and is logged: a day of spam costs less than a district's
+ * enquiry turned away.
+ */
+async function looksHuman(token: string, { ip, host }: Visitor): Promise<boolean> {
+  // The page has no check to pass until it has a site key; on localhost it uses the test one.
+  if (!TURNSTILE_SITE_KEY && host !== "localhost" && host !== "127.0.0.1") return true;
+  const secret = currentEnv().TURNSTILE_SECRET_KEY;
+  if (typeof secret !== "string" || !secret) return true;
+  if (!token || token.length > 2048) return false;
+  try {
+    const res = await fetch(VERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret, response: token, ...(ip ? { remoteip: ip } : {}) }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const verdict = await res.json<{ success?: boolean; "error-codes"?: string[] }>();
+    if (verdict.success) return true;
+    const codes = verdict["error-codes"] ?? [];
+    if (codes.some((code) => TOKEN_REFUSED.has(code))) return false;
+    console.error("contact bot check unavailable, letting the message through", res.status, codes);
+  } catch (err) {
+    console.error("contact bot check unavailable, letting the message through", err);
+  }
+  return true;
+}
+
 app.post("/api/contact", handler(async (c) => {
   await throttle(c, "strict", "contact");
+  const visitor = { ip: c.req.header("cf-connecting-ip"), host: new URL(c.req.url).hostname };
   const isJson = (c.req.header("Content-Type") ?? "").toLowerCase().includes("application/json");
 
   if (isJson) {
     const b = await c.req.json<Record<string, unknown>>().catch(() => null);
     if (!b || typeof b !== "object") throw new ContactProblem("unreadable");
-    await accept(b);
+    await accept(b, visitor);
     return c.json({ ok: true });
   }
 
@@ -76,7 +125,7 @@ app.post("/api/contact", handler(async (c) => {
     const form = await c.req.parseBody();
     const b: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(form)) if (typeof v === "string") b[k] = v;
-    await accept(b);
+    await accept(b, visitor);
     return c.redirect("/contact#sent", 303);
   } catch (err) {
     if (err instanceof ContactProblem) return c.redirect(`/contact#err-${err.problem}`, 303);
@@ -89,7 +138,7 @@ app.post("/api/contact", handler(async (c) => {
  * Validate, store and forward one submission. Throws a ContactProblem the
  * person can fix; anything else is ours.
  */
-async function accept(b: Record<string, unknown>): Promise<void> {
+async function accept(b: Record<string, unknown>, visitor: Visitor): Promise<void> {
   // A field positioned off-screen and left empty by anyone using the page.
   // Filled means a bot: it is told it succeeded, and nothing is kept.
   if (clean(b.website, 100)) return;
@@ -98,6 +147,7 @@ async function accept(b: Record<string, unknown>): Promise<void> {
   const name = clean(b.name, MAX.name);
   if (!name) throw new ContactProblem("name");
   if (!looksLikeEmail(email)) throw new ContactProblem("email");
+  if (!(await looksHuman(String(b["cf-turnstile-response"] ?? ""), visitor))) throw new ContactProblem("check");
 
   const recent = await db
     .prepare(

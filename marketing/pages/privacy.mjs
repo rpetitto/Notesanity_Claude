@@ -15,7 +15,7 @@ import { layout } from "../layout.mjs";
  * processing agreement is offered as standard.
  */
 
-const UPDATED = "October 22, 2026";
+const UPDATED = "December 28, 2026";
 
 export default () =>
   layout({
@@ -178,7 +178,7 @@ export default () =>
       <p>We keep the list of companies that touch this data as short as we can.</p>
       <table>
         <tr><th>Who</th><th>What for</th><th>What they see</th></tr>
-        <tr><td>Cloudflare</td><td>Hosting, database, file storage and sending our email</td>
+        <tr><td>Cloudflare</td><td>Hosting, database, file storage, sending our email, and telling people from spam bots on our contact form</td>
             <td>All data, as our infrastructure provider</td></tr>
         <tr><td>Google</td><td>Optional "Sign in with Google"</td>
             <td>That an account signed in. Only if that method is used.</td></tr>

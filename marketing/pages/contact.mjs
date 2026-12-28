@@ -1,4 +1,5 @@
 import { layout } from "../layout.mjs";
+import { TURNSTILE_SITE_KEY, TURNSTILE_TEST_SITE_KEY } from "../../src/shared/turnstile.mjs";
 
 /**
  * The contact page.
@@ -9,9 +10,11 @@ import { layout } from "../layout.mjs";
  * should not have to name a district before we will talk to them. The rest is
  * asked because it helps us reply well, and marked optional because it does.
  *
- * The form works without JavaScript: it posts to the same endpoint natively,
- * and the script only exists to keep people on the page and show the reply
- * inline.
+ * The script keeps people on the page, shows the reply inline, and runs the bot
+ * check (Turnstile), which most visitors never see. The check needs JavaScript,
+ * so without it the page says to email instead; a form posted natively anyway
+ * still gets a readable answer. Anyone the check stops gets a link that opens
+ * an email with what they wrote already in it.
  */
 
 const ROLES = [
@@ -105,6 +108,8 @@ export default () =>
    an anchor: #sent, or #err-… for what to fix. These show that state with CSS
    alone; the script, when it runs, never navigates to them. */
 .formerr:target,#sent:target{display:block}
+.formerr a{color:inherit;font-weight:700}
+#human:not(:empty){margin-bottom:18px}
 /* Room for the sticky header when the browser scrolls to the anchor. */
 .formerr,#sent{scroll-margin-top:110px}
 #form-card:has(~ #sent:target){display:none}
@@ -149,6 +154,7 @@ export default () =>
         <div class="formerr" id="err-name" role="alert">Please tell us your name, then send it again.</div>
         <div class="formerr" id="err-email" role="alert">That email address didn't look right — check it and send it again.</div>
         <div class="formerr" id="err-wait" role="alert">We've just received a message from you — give us a moment to read that one.</div>
+        <div class="formerr" id="err-check" role="alert">We couldn't confirm you're a person, so your message hasn't been sent. Please <a href="mailto:support@notesanity.com">email us directly</a>.</div>
         <div class="formerr" id="err-unreadable" role="alert">We couldn't read that message. Try again, or <a href="mailto:support@notesanity.com">email us directly</a>.</div>
         <div class="formerr" id="err-general" role="alert">Something went wrong on our side and your message didn't send. Please try again, or <a href="mailto:support@notesanity.com">email us directly</a>.</div>
 
@@ -175,6 +181,8 @@ export default () =>
             <a href="/terms">terms</a>.
           </p>
 
+          <div id="human"></div>
+          ${TURNSTILE_SITE_KEY ? `<noscript><p class="form-note">This form needs JavaScript to tell people from spam bots. Without it, please <a href="mailto:support@notesanity.com">email us directly</a>.</p></noscript>` : ""}
           <button class="btn btn-primary" type="submit" id="send">Send message</button>
         </form>
       </div>
@@ -198,6 +206,72 @@ export default () =>
   var btn = document.getElementById("send");
   var err = document.getElementById("formerr");
   var sent = document.getElementById("sent");
+
+  // The bot check. Its script is added here so nothing waits on it.
+  var local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  var siteKey = local ? "${TURNSTILE_TEST_SITE_KEY}" : "${TURNSTILE_SITE_KEY}";
+  var human = document.getElementById("human");
+  var widget = null, token = "", broken = false, needsClick = false, waiting = null;
+
+  function settle() {
+    if (!waiting) return;
+    var done = waiting;
+    waiting = null;
+    done();
+  }
+
+  window.contactCheckReady = function () {
+    widget = window.turnstile.render(human, {
+      sitekey: siteKey,
+      action: "contact",
+      theme: "light",
+      appearance: "interaction-only",
+      callback: function (t) { token = t; needsClick = false; broken = false; settle(); },
+      "expired-callback": function () { token = ""; },
+      "before-interactive-callback": function () { needsClick = true; settle(); },
+      "error-callback": function () { broken = true; settle(); return true; },
+    });
+  };
+
+  if (siteKey) {
+    var s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=contactCheckReady";
+    s.async = true;
+    s.onerror = function () { broken = true; settle(); };
+    document.head.appendChild(s);
+  }
+
+  // Runs next once the check has an answer: at once for almost everyone, and
+  // after ten seconds at most if it never gives one.
+  function whenChecked(next) {
+    if (!siteKey || token || broken || needsClick) return next();
+    var timer = setTimeout(settle, 10000);
+    waiting = function () { clearTimeout(timer); next(); };
+  }
+
+  // A token is good for one try, whatever came of it.
+  function freshCheck() {
+    token = "";
+    if (widget !== null && window.turnstile) window.turnstile.reset(widget);
+  }
+
+  function ready() {
+    btn.disabled = false;
+    btn.textContent = "Send message";
+  }
+
+  // Stopped by the check: nothing typed is lost, it goes into an email instead.
+  function failCheck(data) {
+    var body = [data.message, "", data.name, data.role, data.organization, data.region]
+      .filter(function (v, i) { return v || i === 1; }).join("\\n").slice(0, 1500);
+    fail("We couldn't confirm you're a person, so your message hasn't been sent. Try once more, or ");
+    var a = document.createElement("a");
+    a.href = "mailto:support@notesanity.com?subject=" + encodeURIComponent("Notesanity enquiry") +
+      "&body=" + encodeURIComponent(body);
+    a.textContent = "email it to us instead";
+    err.appendChild(a);
+    err.appendChild(document.createTextNode("."));
+  }
 
   function fail(msg) {
     err.textContent = msg;
@@ -223,6 +297,17 @@ export default () =>
     btn.disabled = true;
     btn.textContent = "Sending…";
 
+    whenChecked(function () {
+      if (needsClick && !token) {
+        ready();
+        return fail("One more step: tick the box above the Send button, then send your message.");
+      }
+      if (token) data["cf-turnstile-response"] = token;
+      post(data);
+    });
+  });
+
+  function post(data) {
     fetch("/api/contact", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -230,8 +315,10 @@ export default () =>
     })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
-          if (!r.ok) throw new Error(j.error || "We couldn't send that. Try again, or email us directly.");
-          return j;
+          if (r.ok) return j;
+          var e = new Error(j.error || "We couldn't send that. Try again, or email us directly.");
+          e.check = r.status === 403;
+          throw e;
         });
       })
       .then(function () {
@@ -240,11 +327,12 @@ export default () =>
         sent.scrollIntoView({ block: "center", behavior: "smooth" });
       })
       .catch(function (e2) {
-        fail(e2.message);
-        btn.disabled = false;
-        btn.textContent = "Send message";
+        if (e2.check) failCheck(data);
+        else fail(e2.message);
+        ready();
+        freshCheck();
       });
-  });
+  }
 })();
 </script>`,
   });

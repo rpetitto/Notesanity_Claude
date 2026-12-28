@@ -38,6 +38,13 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 28, 2026",
+    "Less spam through the contact form.",
+    [
+      ["better", "<b>The <a href=\"/contact\">contact form</a> checks for spam bots.</b> Most people won't see it; now and then it asks you to tick a box. If it ever stops you by mistake, it offers to put what you wrote into an email to us instead."],
+    ],
+  ],
+  [
     "December 17, 2026",
     "Class settings open right from your list of classes.",
     [
