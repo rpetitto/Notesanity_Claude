@@ -6,9 +6,9 @@
  *
  * While this is empty the page shows no check, and while the secret is unset
  * the worker asks for none, so neither half alone can lock a real person out.
- * To switch it on: set the secret, fill this in, deploy.
+ * The widget is "Notesanity contact form" in the Cloudflare dashboard.
  */
-export const TURNSTILE_SITE_KEY = "";
+export const TURNSTILE_SITE_KEY = "0x4AAAAAAHGQ4AyErPDJUjmv";
 
 /** Cloudflare's always-passes key, used when the page is served from localhost. */
 export const TURNSTILE_TEST_SITE_KEY = "1x00000000000000000000AA";
