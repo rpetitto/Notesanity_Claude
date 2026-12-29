@@ -94,14 +94,19 @@ export function setGoogleAccount(next: { email: string; id: string } | null) {
 
 const storeKey = () => (account ? `notesanity:google-tokens:${account.id}` : null);
 
+/** Drop every remembered Google token on this device, for signing out. */
+export function forgetGoogle() {
+  tokens.clear();
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("notesanity:google-tokens:")) localStorage.removeItem(k);
+  } catch { /* private mode */ }
+}
+
 /** Signing out forgets Google too, whichever sign-out link was used. */
 if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => {
     if (!(e.target as Element | null)?.closest?.('a[href="/api/auth/leave"]')) return;
-    tokens.clear();
-    try {
-      for (const k of Object.keys(localStorage)) if (k.startsWith("notesanity:google-tokens:")) localStorage.removeItem(k);
-    } catch { /* private mode */ }
+    forgetGoogle();
   }, true);
 }
 function loadStored(): Cached[] {

@@ -18,7 +18,7 @@ import { renderEmail } from "../lib/email";
 import { logMail } from "../lib/maillog";
 import { SUPERADMIN_EMAILS } from "../schema";
 import type { Context } from "hono";
-import { HttpError, PUBLIC_MAIL_DOMAINS, clearImpersonateCookie, handler, noOrgsYet, now, orgForDomain, roleForDomain, setLocalSessionResolver, throttle, uid } from "../lib/session";
+import { BlockedError, HttpError, PUBLIC_MAIL_DOMAINS, clearImpersonateCookie, endAccessStatements, handler, noOrgsYet, now, orgForDomain, roleForDomain, setLocalSessionResolver, throttle, uid } from "../lib/session";
 import { NO_CODE_MESSAGE, linkGuardian, lookupCode, requireCode } from "../lib/family";
 import { joinClass } from "./classes";
 import { assignSubdomain, cookieDomain, cookieValues, setSiteCookie } from "../lib/subdomain";
@@ -119,7 +119,10 @@ export async function localSessionUserId(c: Context): Promise<string | null> {
   const match = [null, sessionCookie(c)] as const;
   if (!match[1]) return null;
   const row = await db
-    .prepare(`SELECT user_id, expires_at FROM sessions WHERE id = ?`)
+    .prepare(
+      `SELECT s.user_id, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.id = ? AND u.blocked_at IS NULL`,
+    )
     .bind(match[1])
     .first<{ user_id: string; expires_at: string }>();
   if (!row) return null;
@@ -140,7 +143,7 @@ async function localSessionUser(c: Context) {
   const match = [null, sessionCookie(c)] as const;
   if (!match[1]) return null;
   const row = await db
-    .prepare(`SELECT u.*, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`)
+    .prepare(`SELECT u.*, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND u.blocked_at IS NULL`)
     .bind(match[1])
     .first<any>();
   if (!row) return null;
@@ -294,6 +297,7 @@ async function claimCode(user: { id: string; role: string }, intent: Intent) {
 export async function findOrCreateUser(email: string, name?: string, intent: Intent = {}) {
   const existing = await db.prepare(`SELECT * FROM users WHERE email = ?`).bind(email).first<any>();
   if (existing) {
+    if (existing.blocked_at) throw new BlockedError();
     // Re-applied rather than set once: the seed list is the source of truth, so
     // adding a name to it works for accounts that already exist.
     if (SUPERADMIN_EMAILS.includes(email) && !existing.is_superadmin) {
@@ -414,8 +418,8 @@ app.post("/api/auth/password/register", handler(async (c) => {
   }
   await throttle(c, "strict", "register", address);
 
-  const user = await db.prepare(`SELECT id, org_id FROM users WHERE email = ?`).bind(address).first<{ id: string; org_id: string }>();
-  const allowed = user ? true : await canCreate(address, intent);
+  const user = await db.prepare(`SELECT id, org_id, blocked_at FROM users WHERE email = ?`).bind(address).first<{ id: string; org_id: string; blocked_at: string | null }>();
+  const allowed = user ? !user.blocked_at : await canCreate(address, intent);
   const salt = randomToken(16);
   const pending = JSON.stringify({
     hash: await derive(password, salt, PBKDF2_ITERATIONS), salt, iterations: PBKDF2_ITERATIONS,
@@ -425,8 +429,8 @@ app.post("/api/auth/password/register", handler(async (c) => {
     ? await sendLink(c, address, "verify", intent, user?.org_id ?? (await orgForDomain(address.split("@")[1] ?? ""))?.id ?? null, pending)
     : null;
   if (!allowed) {
-    await logMail({ address, kind: "verify", status: "refused_domain", orgId: null,
-      detail: "Address is not on the org's allowed domains, so no email was sent." });
+    await logMail({ address, kind: "verify", status: "refused_domain", orgId: user?.org_id ?? null,
+      detail: user ? "This account is blocked, so no email was sent." : "Address is not on the org's allowed domains, so no email was sent." });
   }
   return c.json({ ok: true, verify: true, ...(devLink ? { devLink } : {}) });
 }));
@@ -450,6 +454,8 @@ app.post("/api/auth/password/login", handler(async (c) => {
   if (!cred || !timingSafeEqual(attempt, cred.password_hash)) {
     throw new HttpError(401, "That email and password don't match.");
   }
+  // Only said to someone who knows the password; anyone else hears the same as for a wrong one.
+  if (user.blocked_at) throw new BlockedError();
 
   await db.prepare(`UPDATE users SET last_seen_at = ? WHERE id = ?`).bind(now(), user.id).run();
   await claimCode(user, intent);
@@ -491,9 +497,10 @@ app.post("/api/auth/password/change", handler(async (c) => {
       .bind(userId, hash, salt, iterations, now())
       .run();
   }
-  // A new password signs out every other device, and closes the reset window.
+  // A new password signs out every other device, cancels sign-in links not
+  // opened yet, and closes the reset window.
   await db.batch([
-    db.prepare(`DELETE FROM sessions WHERE user_id = ? AND id <> ?`).bind(userId, sessionId),
+    ...endAccessStatements(userId, sessionId),
     db.prepare(`UPDATE sessions SET reset_until = NULL WHERE id = ?`).bind(sessionId),
   ]);
   return c.json({ ok: true });
@@ -604,8 +611,8 @@ app.post("/api/auth/magic/request", handler(async (c) => {
   await throttle(c, "strict", "magic", address);
 
   // Only send when the address could actually sign in, but never say which.
-  const user = await db.prepare(`SELECT id, org_id FROM users WHERE email = ?`).bind(address).first<{ id: string; org_id: string }>();
-  const allowed = user ? true : await canCreate(address, intent);
+  const user = await db.prepare(`SELECT id, org_id, blocked_at FROM users WHERE email = ?`).bind(address).first<{ id: string; org_id: string; blocked_at: string | null }>();
+  const allowed = user ? !user.blocked_at : await canCreate(address, intent);
   const resolved = user || !allowed ? null : await orgForDomain(address.split("@")[1] ?? "").then((o) => (o ? { orgId: o.id } : null));
   const orgId = user?.org_id ?? resolved?.orgId ?? (await lookupCode(intent.familyCode))?.orgId ?? null;
 
@@ -614,7 +621,7 @@ app.post("/api/auth/magic/request", handler(async (c) => {
     // record it, or a domain that was never on the allowlist is indistinguishable
     // from a mail that got filtered.
     await logMail({ address, kind, status: "refused_domain", orgId,
-      detail: "Address is not on the org's allowed domains, so no email was sent." });
+      detail: user ? "This account is blocked, so no email was sent." : "Address is not on the org's allowed domains, so no email was sent." });
   }
 
   const devLink = allowed ? await sendLink(c, address, kind, intent, orgId) : null;
@@ -653,8 +660,8 @@ app.get("/api/auth/magic/callback", handler(async (c) => {
     user = await findOrCreateUser(row.email, pending?.name || undefined, intent);
     await claimCode(user, intent);
     await joinWithCode(user, intent);
-  } catch {
-    return c.redirect("/?auth_error=not_allowed", 302);
+  } catch (e) {
+    return c.redirect(`/?auth_error=${e instanceof BlockedError ? "blocked" : "not_allowed"}`, 302);
   }
   // Signing up: the address is proven now, so the password chosen with it is
   // kept — unless the account already has one, which a sign-up never replaces.
@@ -696,6 +703,21 @@ async function endImpersonation(c: Context) {
 
 app.post("/api/auth/signout", handler(async (c) => {
   for (const id of cookieValues(c, SESSION_COOKIE)) await db.prepare(`DELETE FROM sessions WHERE id = ?`).bind(id).run();
+  await endImpersonation(c);
+  clearSessionCookie(c);
+  return c.json({ ok: true });
+}));
+
+/**
+ * Sign out everywhere: every device this account is signed in on, this one
+ * included, and any sign-in link emailed but not opened. For a lost laptop, or
+ * a classroom computer someone forgot to sign out of — and the only way to do
+ * it for an account with no password to change.
+ */
+app.post("/api/auth/signout-everywhere", handler(async (c) => {
+  const userId = await localSessionUserId(c);
+  if (!userId) throw new HttpError(401, "Sign in first.");
+  await db.batch(endAccessStatements(userId));
   await endImpersonation(c);
   clearSessionCookie(c);
   return c.json({ ok: true });

@@ -44,6 +44,7 @@ case "$SUITE" in
   class-settings) node tests/e2e/class-settings.mjs "$URL" "$SHOTS" ;;
   zoom-default) node tests/e2e/zoom-default.mjs "$URL" "$PDF" "$SHOTS" ;;
   page-groups) node tests/e2e/page-groups.mjs "$URL" "$PDF" "$SHOTS" ;;
+  sessions)    node tests/e2e/sessions.mjs "$URL" "$SHOTS" ;;
   contact)     node tests/e2e/contact.mjs "$URL" "$STATE" "$SHOTS" ;;
   perf)        node tests/e2e/perf.mjs "$URL" "${PERF_PDF:-$PDF}" "${PERF_OUT:-$SHOTS}" ;;   # timings, not a test
   demo)        node scripts/record-demo.mjs "$URL" public/media ;;   # the landing page's recording, not a test

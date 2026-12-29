@@ -93,6 +93,12 @@ const BODY = () => `
          in <b>Settings</b>.`,
       ],
       [
+        "I left myself signed in on another computer. What do I do?",
+        `Open <b>Settings</b> and choose <b>Sign out everywhere</b>. Every device signed in to your
+         account, including the one you're on, has to sign in again. Changing your password also signs out
+         your other devices, and either one cancels a sign-in link you haven't opened yet.`,
+      ],
+      [
         "Can we sign in with Clever or ClassLink?",
         `Yes, once it's set up for your district — <a href="/contact">ask us</a>. Your school's admin
          then links your Clever district or ClassLink tenant under <b>My School</b>, and
@@ -536,6 +542,13 @@ const BODY = () => `
          role you gave them whichever button they pick at sign-in, which matters most when staff and
          students share one email domain: without a roster, a person who picks Teacher on that domain
          becomes a teacher. Addresses that belong to another school are never imported.`,
+      ],
+      [
+        "Someone has left our school. How do I stop them signing in?",
+        `On the <b>Admin</b> page, under <b>People</b>, choose <b>Block</b> beside their name. They're signed
+         out everywhere right away and can't get back in with Google, a sign-in link or a password.
+         Their classes, notebooks and work stay as they are, and <b>Unblock</b> lets them back in. Do this
+         as well as closing their school Google account, which doesn't sign them out of Notesanity.`,
       ],
       [
         "Is there a limit on how many notebooks I can make?",

@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import Shell, { Avatar, ErrorNote, Spinner } from "../components/Shell";
 import { useSession, signOutHref, type Plan } from "../lib/session";
+import { forgetGoogle } from "../lib/google";
+import { confirmDialog } from "../components/ConfirmDialog";
 import { api } from "../lib/api";
 import { Button, ButtonLink, Card, Chip, Input } from "../components/ui";
 import { FREE_NOTEBOOK_LIMIT, FREE_STUDENT_LIMIT } from "../../shared/plans.mjs";
@@ -172,6 +174,38 @@ function PasswordCard({ resetting, onDone }: { resetting: boolean; onDone: () =>
   );
 }
 
+/** End every session at once: a lost laptop, or a shared computer left signed in. */
+function SignOutEverywhereCard() {
+  const act = useMutation({
+    mutationFn: () => api.post("/api/auth/signout-everywhere"),
+    onSuccess: () => { forgetGoogle(); window.location.assign("/?signin=1"); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Card className="mb-6 p-5" data-testid="signout-everywhere-card">
+      <h2 className="font-display text-[17px] text-pine">Sign out everywhere</h2>
+      <p className="mt-1 text-[16px] text-pine/70">
+        Lost a device, or left yourself signed in on a shared computer? This signs you out on every device, including this one.
+      </p>
+      <Button
+        variant="secondary"
+        className="mt-3"
+        disabled={act.isPending}
+        onClick={async () => {
+          if (await confirmDialog({
+            title: "Sign out everywhere?",
+            body: "Every device signed in to your account will need to sign in again, including this one.",
+            confirmLabel: "Sign out everywhere",
+          })) act.mutate();
+        }}
+      >
+        <LogOut className="h-4 w-4" strokeWidth={2.5} />
+        {act.isPending ? "Signing out…" : "Sign out everywhere"}
+      </Button>
+    </Card>
+  );
+}
+
 export default function Settings() {
   const { user, plan, isLoading } = useSession();
   const qc = useQueryClient();
@@ -249,6 +283,8 @@ export default function Settings() {
         resetting={params.get("reset") === "1"}
         onDone={() => { if (params.get("reset")) setParams({}, { replace: true }); }}
       />
+
+      <SignOutEverywhereCard />
 
       {/* A teacher who is also a parent here: the way to their children, kept
           off the main menu, which is already full for a teacher. */}

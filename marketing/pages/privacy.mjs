@@ -211,8 +211,8 @@ export default () =>
         <tr><td>Schoolwork, notebooks and grades</td><td>While the school's account is open, unless the school deletes them sooner</td></tr>
         <tr><td>Account details</td><td>While the account exists</td></tr>
         <tr><td>Deleted accounts, notebooks and schools</td><td>30 days, restorable on the school's request, then permanently erased</td></tr>
-        <tr><td>Sign-in sessions</td><td>30 days, then expired and removed</td></tr>
-        <tr><td>Sign-in links</td><td>20 minutes, and single use</td></tr>
+        <tr><td>Sign-in sessions</td><td>30 days, or sooner if you sign out everywhere, change your password or are blocked by your school</td></tr>
+        <tr><td>Sign-in links</td><td>20 minutes, and single use; canceled sooner by any of the same</td></tr>
         <tr><td>Failure logs</td><td>The most recent 500 entries only</td></tr>
         <tr><td>Email delivery records</td><td>The most recent 500 entries only</td></tr>
       </table>

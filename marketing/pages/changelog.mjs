@@ -38,6 +38,15 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 29, 2026",
+    "More control over who is signed in, and where.",
+    [
+      ["new", "<b>Block someone who has left your school.</b> School admins can choose <b>Block</b> beside a name under <b>People</b> on the Admin page. That person is signed out everywhere right away and can't sign in again until they're unblocked. Their classes, notebooks and work stay as they are."],
+      ["new", "<b>Sign out everywhere.</b> A button in <b>Settings</b> signs you out on every device at once, for a lost laptop or a classroom computer you forgot about."],
+      ["better", "<b>Changing your password cancels unused sign-in links.</b> It already signed out your other devices; now an emailed link you haven't opened stops working too."],
+    ],
+  ],
+  [
     "December 28, 2026",
     "Less spam through the contact form.",
     [

@@ -225,10 +225,17 @@ export default function Landing({ error }: { error?: Error | null }) {
           </div>
         )}
 
+        {linkProblem === "blocked" && (
+          <div className="mb-5 rounded-[22px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] p-4 text-[#5c4611]" role="alert">
+            <div className="font-display text-[17px]">This account is blocked</div>
+            <p className="mt-1 text-[16px]">Your school has blocked it from signing in. If that's a mistake, ask your school's admin.</p>
+          </div>
+        )}
+
         {linkProblem === "link_expired" && (
           <div className="mb-5 rounded-[22px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] p-4 text-[#5c4611]">
             <div className="font-display text-[17px]">That link has expired</div>
-            <p className="mt-1 text-[16px]">Links last 20 minutes and work once. Ask for a fresh one below.</p>
+            <p className="mt-1 text-[16px]">Links last 20 minutes, work once, and stop working when you change your password. Ask for a fresh one below.</p>
           </div>
         )}
 
@@ -569,6 +576,7 @@ const SSO_PROBLEMS: Record<string, string> = {
   sso_not_linked: "Your school hasn't linked that district to Notesanity, or that address isn't on your school's domain here. Sign in another way below, or ask your school's admin to link it under My School.",
   sso_no_email: "Your district didn't share a confirmed email address for this account, and Notesanity matches accounts by email. Sign in another way below.",
   sso_not_allowed: "That address can't sign in that way here — a student address can't open a teacher account, for one. Sign in another way below, or ask your school's admin.",
+  sso_blocked: "Your school has blocked this account from signing in. If that's a mistake, ask your school's admin.",
   sso_family: "Clever and ClassLink are for teachers and students. Parents and guardians sign in with the family code from a teacher.",
   sso_cancelled: "Signing in was cancelled. Try again whenever you're ready.",
   sso_expired: "That took a little too long. Try again.",

@@ -97,6 +97,11 @@ names.
 - **Signing up proves the address.** A password sign-up is held, hashed, with
   a single-use link and only becomes an account when the link is opened —
   never set a password or start a session for an address nobody has proven.
+- **Blocking is checked where a session is read, not only where one starts.**
+  `users.blocked_at` is in the session lookups in `routes/auth.ts`, and
+  `findOrCreateUser` refuses a blocked address for every link and provider.
+  Anything that should end someone's access runs `endAccessStatements`
+  (sessions, unopened email links, support views). `tests/e2e/run.sh sessions`.
 - **A district vouches only for its own school.** Clever/ClassLink sign-in
   (`routes/sso.ts`) is accepted only when the email's domain belongs to a
   school (`orgForDomain`, never the superadmin fallback in `resolveOrgFor`),

@@ -184,7 +184,7 @@ app.post("/api/admin/orgs", handler(async (c) => {
 app.get("/api/admin/users", handler(async (c) => {
   await requireSuperadmin(c);
   return page(c, {
-    select: `u.id, u.email, u.name, u.role, u.is_admin, u.is_superadmin, u.created_at, u.last_seen_at,
+    select: `u.id, u.email, u.name, u.role, u.is_admin, u.is_superadmin, u.blocked_at, u.created_at, u.last_seen_at,
              u.org_id, o.name AS org_name,
              (SELECT COUNT(*) FROM enrollments e WHERE e.user_id = u.id) AS classes`,
     from: `users u LEFT JOIN orgs o ON o.id = u.org_id`,

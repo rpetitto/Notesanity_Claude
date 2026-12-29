@@ -27,7 +27,7 @@ import Shell, { Avatar, ErrorNote, Spinner } from "../components/Shell";
 import { Button, Card, Input, Label, Modal, Select } from "../components/ui";
 import { RosterImport } from "../components/RosterImport";
 import { openContextMenu, type ContextEntry } from "../components/ContextMenu";
-import { Archive, ArchiveRestore, ArrowRightLeft, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowRightLeft, RotateCcw, Trash2, UserCheck, UserX } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { cn, relativeTime } from "../lib/utils";
@@ -87,6 +87,7 @@ const TABLES: TableSpec[] = [
       { id: "is_superadmin", title: "Superadmin", width: 110, kind: "boolean", editable: true },
       { id: "classes", title: "Classes", width: 80, kind: "number" },
       { id: "last_seen_at", title: "Last seen", width: 130 },
+      { id: "blocked_at", title: "Blocked", width: 120 },
     ],
   },
   {
@@ -463,15 +464,16 @@ function AdminGrid({ spec, scope = "admin" }: { spec: TableSpec; scope?: AdminSc
   const [confirming, setConfirming] = useState<null | { action: "delete"; row: Record<string, unknown> }>(null);
   const [moving, setMoving] = useState<Record<string, unknown> | null>(null);
   const act = useMutation({
-    mutationFn: async ({ kind, row, archived }: { kind: "delete" | "archive"; row: Record<string, unknown>; archived?: boolean }) =>
-      kind === "delete"
+    mutationFn: async ({ kind, row, archived }: { kind: "delete" | "archive" | "block"; row: Record<string, unknown>; archived?: boolean }) =>
+      kind === "block" ? setBlocked(String(row.id), !row.blocked_at)
+        : kind === "delete"
         ? api.del(`/api/admin/${spec.endpoint}/${row.id}`)
         : api.post(`/api/admin/notebooks/${row.id}/archive`, { archived }),
     onSuccess: (_r, v) => {
       qc.invalidateQueries({ queryKey: [scope, spec.endpoint] });
       qc.invalidateQueries({ queryKey: ["admin-trash"] });
       setConfirming(null);
-      toast.success(v.kind === "delete" ? "Deleted — restorable from Recently deleted for 30 days" : v.archived ? "Archived" : "Brought back");
+      toast.success(v.kind === "block" ? (v.row.blocked_at ? "Unblocked — they can sign in again" : "Blocked and signed out") : v.kind === "delete" ? "Deleted — restorable from Recently deleted for 30 days" : v.archived ? "Archived" : "Brought back");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -480,6 +482,10 @@ function AdminGrid({ spec, scope = "admin" }: { spec: TableSpec; scope?: AdminSc
     const entries: ContextEntry[] = [];
     if (spec.endpoint === "users") {
       entries.push({ label: "Move to another school…", icon: <ArrowRightLeft />, onSelect: () => setMoving(row) });
+      entries.push({
+        label: row.blocked_at ? "Unblock" : "Block…", icon: row.blocked_at ? <UserCheck /> : <UserX />,
+        onSelect: async () => { if (row.blocked_at || await confirmBlock(rowName(row))) act.mutate({ kind: "block", row }); },
+      });
     }
     if (spec.endpoint === "notebooks") {
       const archived = !!row.archived;
@@ -873,8 +879,19 @@ interface OrgUser {
   role: "teacher" | "student" | "pending" | "guardian";
   requested_role?: string;
   is_admin: number;
+  is_superadmin?: number;
+  blocked_at?: string | null;
   last_seen_at: string | null;
 }
+
+/** Ask before blocking; unblocking undoes itself, so it doesn't ask. */
+const confirmBlock = (name: string) => confirmDialog({
+  title: `Block ${name}?`,
+  body: "They're signed out everywhere right away and can't sign in again until someone unblocks them. Their classes, notebooks and work stay as they are.",
+  confirmLabel: "Block",
+  tone: "danger",
+});
+const setBlocked = (id: string, blocked: boolean) => api.put(`/api/org/users/${id}/blocked`, { blocked });
 
 function OrgSettings() {
   const qc = useQueryClient();
@@ -1104,6 +1121,16 @@ function OrgUsers() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const { user: me } = useSession();
+  const block = useMutation({
+    mutationFn: ({ id, blocked }: { id: string; name: string; blocked: boolean }) => setBlocked(id, blocked),
+    onSuccess: async (_r, v) => {
+      await qc.invalidateQueries({ queryKey: ["org-users"] });
+      toast.success(v.blocked ? `${v.name} is blocked and signed out` : `${v.name} can sign in again`);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   // Department seats, if the school has a Department plan to hand out.
   const seats = useQuery({
     queryKey: ["org-seats"],
@@ -1159,15 +1186,18 @@ function OrgUsers() {
       </div>
       <ul className="mt-3 divide-y divide-pine/15">
         {data.users.map((u) => (
-          <li key={u.id} className="flex items-center gap-3 px-5 py-3">
+          <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
             <Avatar name={u.name} picture={u.picture} size={32} />
-            <span className="min-w-0 flex-1">
+            <span className="min-w-[170px] flex-1">
               <span className="block truncate font-display text-pine">
                 {u.name} {u.is_admin ? <span className="text-[16px] font-sans font-normal text-pine/60">(admin)</span> : null}
               </span>
               <span className="block truncate text-[16px] text-pine/70">{u.email}</span>
               {u.role === "pending" && u.requested_role === "teacher" && (
                 <span className="mt-0.5 block text-[16px] font-bold text-[#8a6a1f]">Asked to be a teacher — set their role to confirm</span>
+              )}
+              {u.blocked_at && (
+                <span className="mt-0.5 block text-[16px] font-bold text-[#a33a2a]">Blocked {relativeTime(u.blocked_at)} — can't sign in</span>
               )}
             </span>
             {department && u.role === "teacher" && (
@@ -1195,6 +1225,20 @@ function OrgUsers() {
               <option value="teacher">Teacher</option>
               <option value="student">Student</option>
             </Select>}
+            {u.id !== me?.id && !u.is_superadmin && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                disabled={block.isPending}
+                aria-label={`${u.blocked_at ? "Unblock" : "Block"} ${u.name}`}
+                onClick={async () => {
+                  if (u.blocked_at || await confirmBlock(u.name)) block.mutate({ id: u.id, name: u.name, blocked: !u.blocked_at });
+                }}
+              >
+                {u.blocked_at ? "Unblock" : "Block"}
+              </Button>
+            )}
           </li>
         ))}
       </ul>

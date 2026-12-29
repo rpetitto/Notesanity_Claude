@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { app, currentEnv, db } from "../platform";
-import { handler, HttpError, orgForDomain, param, throttle } from "../lib/session";
+import { BlockedError, handler, HttpError, orgForDomain, param, throttle } from "../lib/session";
 import { SUPERADMIN_EMAILS } from "../schema";
 import { domainOf, findOrCreateUser, joinWithCode, normalize, readIntent, startSession, type Intent } from "./auth";
 
@@ -296,6 +296,7 @@ app.get("/api/auth/sso/:provider/callback", handler(async (c) => {
   try {
     user = await findOrCreateUser(address, name, intent);
   } catch (e) {
+    if (e instanceof BlockedError) return fail(c, "blocked");
     if (e instanceof HttpError && e.status === 403) return fail(c, "not_allowed");
     throw e;
   }

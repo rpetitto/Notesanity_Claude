@@ -2,7 +2,7 @@ import { app, currentScope, db } from "../platform";
 import { giveGuideOnce } from "./templates";
 import { billingConfigured } from "../platform/billing";
 import { BETA_FREE, PLANS } from "../../shared/plans.mjs";
-import { checkSchoolDomains, currentUser, handler, now, requireUser, HttpError, activeImpersonation, orgForDomain, uid } from "../lib/session";
+import { checkSchoolDomains, currentUser, endAccessStatements, handler, now, requireUser, HttpError, activeImpersonation, orgForDomain, uid } from "../lib/session";
 import { linkGuardian, requireCode } from "../lib/family";
 import { baseDomain, baseOrigin, districtOrigin, slugFromHost } from "../lib/subdomain";
 import { widenSessionCookie } from "./auth";
@@ -269,7 +269,7 @@ app.get("/api/org/users", handler(async (c) => {
     .prepare(
       // Someone waiting to be confirmed as a teacher comes first — they can't
       // do anything until an admin looks.
-      `SELECT id, email, name, picture, role, requested_role, is_admin, last_seen_at FROM users
+      `SELECT id, email, name, picture, role, requested_role, is_admin, is_superadmin, blocked_at, last_seen_at FROM users
         WHERE org_id = ? ${filter}
         ORDER BY (role = 'pending' AND requested_role = 'teacher') DESC, name LIMIT ? OFFSET ?`,
     )
@@ -328,6 +328,38 @@ app.patch("/api/org/users/:id", handler(async (c) => {
   // A family account is linked to children, not given a school role.
   if (target.role === "guardian") throw new HttpError(400, "That's a family account — remove its links under Families instead.");
   await db.prepare(`UPDATE users SET role = ?, requested_role = '' WHERE id = ?`).bind(role, target.id).run();
+  return c.json({ ok: true });
+}));
+
+/**
+ * Block someone who has left, or let them back in.
+ *
+ * Their school closing their Google account doesn't end a session already
+ * open here, or stop a password set here, so an admin needs their own way.
+ * Blocking signs them out everywhere at once and refuses every way in; their
+ * classes, notebooks and work stay as they are. A school admin reaches only
+ * their own school's people; the platform owner anyone's.
+ */
+app.put("/api/org/users/:id/blocked", handler(async (c) => {
+  const user = await requireUser(c);
+  if (!user.is_admin && !user.is_superadmin) throw new HttpError(403, "Admin access required");
+  const { blocked } = await c.req.json<{ blocked: boolean }>();
+  if (typeof blocked !== "boolean") throw new HttpError(400, "Say whether to block or unblock.");
+  const target = await db
+    .prepare(`SELECT id, is_superadmin FROM users WHERE id = ? AND (org_id = ? OR ? = 1)`)
+    .bind(c.req.param("id"), user.org_id, user.is_superadmin ? 1 : 0)
+    .first<{ id: string; is_superadmin: number }>();
+  if (!target) throw new HttpError(404, "User not found");
+  if (target.id === user.id) throw new HttpError(400, "You can't block your own account.");
+  if (target.is_superadmin) throw new HttpError(400, "That's a Notesanity staff account.");
+  if (blocked) {
+    await db.batch([
+      db.prepare(`UPDATE users SET blocked_at = ?, blocked_by = ? WHERE id = ? AND blocked_at IS NULL`).bind(now(), user.id, target.id),
+      ...endAccessStatements(target.id),
+    ]);
+  } else {
+    await db.prepare(`UPDATE users SET blocked_at = NULL, blocked_by = NULL WHERE id = ?`).bind(target.id).run();
+  }
   return c.json({ ok: true });
 }));
 

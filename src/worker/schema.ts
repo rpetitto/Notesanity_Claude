@@ -1375,3 +1375,17 @@ migrate("045_retract", async () => {
   }
   await db.prepare(`CREATE INDEX IF NOT EXISTS idx_trash_class ON trash(class_id, deleted_at)`).run();
 });
+
+/**
+ * Blocking an account: someone who has left the school.
+ *
+ * `users.blocked_at` is when, `blocked_by` the admin who did it. A blocked
+ * account can't sign in by any route and its sessions end, but nothing it owns
+ * is touched, so unblocking puts everything back. Schema only.
+ */
+migrate("046_blocked", async () => {
+  const cols = await db.prepare(`PRAGMA table_info(users)`).all<{ name: string }>();
+  const has = (n: string) => (cols.results ?? []).some((c) => c.name === n);
+  if (!has("blocked_at")) await db.prepare(`ALTER TABLE users ADD COLUMN blocked_at TEXT`).run();
+  if (!has("blocked_by")) await db.prepare(`ALTER TABLE users ADD COLUMN blocked_by TEXT`).run();
+});

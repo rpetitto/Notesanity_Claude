@@ -61,6 +61,32 @@ export class HttpError extends Error {
   }
 }
 
+/** The account is blocked by its school's admin: it can't sign in, whichever way it tries. */
+export class BlockedError extends HttpError {
+  constructor() {
+    super(403, "This account has been blocked by your school. If that's a mistake, ask your school's admin.");
+  }
+}
+
+/**
+ * Everything that lets someone in without signing in again, ended: their
+ * sessions, emailed links not opened yet, and — for a superadmin — any
+ * support view still open. `keepSession` spares the one doing the asking.
+ * Returned as statements so a caller can run them with its own change.
+ */
+export function endAccessStatements(userId: string, keepSession?: string): D1PreparedStatement[] {
+  return [
+    keepSession
+      ? db.prepare(`DELETE FROM sessions WHERE user_id = ? AND id <> ?`).bind(userId, keepSession)
+      : db.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId),
+    db.prepare(
+      `UPDATE auth_tokens SET used_at = ?, pending_password = NULL
+        WHERE used_at IS NULL AND email = (SELECT email FROM users WHERE id = ?)`,
+    ).bind(now(), userId),
+    db.prepare(`UPDATE impersonation_sessions SET ended_at = ? WHERE superadmin_id = ? AND ended_at IS NULL`).bind(now(), userId),
+  ];
+}
+
 /** Route params are typed as possibly-undefined; every caller here requires one. */
 export function param(c: Context, name: string): string {
   const value = c.req.param(name);
