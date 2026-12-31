@@ -50,10 +50,18 @@ export default () =>
             you must be 18 or older and teach or work with students.</li>
         <li>You are responsible for what happens under your account. Don't share your password or
             forward a sign-in link.</li>
-        <li>Children under 13 use Notesanity only through their school. We rely on the school to have the
-            authority to provide accounts to its students — see the
-            <a href="/privacy">privacy notice</a>. Students in a teacher's own classroom must be 13 or
-            older.</li>
+        <li>Children under 13 use Notesanity through their school, or with a parent's permission. At a
+            school using Notesanity, we rely on the school to have the authority to provide accounts to
+            its students — see the <a href="/privacy">privacy notice</a>.</li>
+        <li>In a teacher's own classroom, a student under 13 needs a parent's or guardian's permission,
+            given through the email we send. Until then nothing they do is saved. If you're the one who
+            says yes, you're telling us that you're 18 or older and may decide this for the child, and
+            you agree to these terms for them. You can take it back at any time.</li>
+        <li>Students have to tell us truthfully when they were born when we ask. Nobody may answer in a
+            parent's place.</li>
+        <li>If you teach in a classroom of your own, only add students by email or from Google Classroom
+            when they're 13 or older. Give younger students the class code, so that a parent is asked
+            first.</li>
         <li>We may suspend an account that is being used to harm someone, break the law, or attack
             the service. Where we can, we will tell the school first.</li>
       </ul>

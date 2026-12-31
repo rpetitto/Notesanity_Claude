@@ -82,6 +82,8 @@ export default () =>
         <tr><td>Profile picture</td><td>Only if you sign in with Google, which supplies it</td></tr>
         <tr><td>Role and school</td><td>Decides what you can see — a teacher's view differs from a student's</td></tr>
         <tr><td>Family links</td><td>Which parent or guardian accounts a school has linked to which student, and each student's current family code, so a family sees only its own child's work</td></tr>
+        <tr><td>Whether a student is 13 or older, and when they told us</td><td>Asked only in a teacher's own classroom, because <a href="#under-13">younger students need a parent's permission</a>. We never keep the date of birth.</td></tr>
+        <tr><td>A parent's email address, and when they said yes</td><td>Only for a student under 13 in a teacher's own classroom: to ask, and so the parent can change their mind</td></tr>
         <tr><td>Last sign-in time</td><td>So a school admin can see which accounts are actually in use</td></tr>
       </table>
 
@@ -160,13 +162,6 @@ export default () =>
         service is used solely for a school's educational purpose and the information is used for no
         commercial purpose.
       </p>
-      <p>
-        A teacher whose school doesn't use Notesanity can open a classroom of their own. No school is
-        there to give consent, so <b>children under 13 can't join one</b>. We ask each new student there
-        for the month and year they were born, once, before their account is first used. We check the
-        answer and don't store it. If someone can't join, we delete the email address they gave us; if
-        their teacher had added that address to the class, it stays until the teacher removes it or asks us to.
-      </p>
       <p>To make that reliance honest, we hold ourselves to the following:</p>
       <ul>
         <li>We collect no more from a child than the app needs to work.</li>
@@ -180,6 +175,43 @@ export default () =>
       <p>
         Schools: you are responsible for telling parents which services you have engaged and what
         they collect. We will give you whatever detail you need for that notice — ask us.
+      </p>
+
+      <h3 id="under-13">In a teacher's own classroom, a parent decides</h3>
+      <p>
+        A teacher whose school doesn't use Notesanity can open a classroom of their own. No school is
+        there to give consent, so every student there tells us the month and year they were born
+        before anything else opens. We never keep the date, only which side of 13 they were on and
+        when they told us. A student under 13 needs a parent's or guardian's permission. This part is
+        for that parent.
+      </p>
+      <p><b>Before you say yes.</b></p>
+      <ul>
+        <li>Your child signs in and types your email address. We use it to ask you, to tell you how to
+            change your mind, and for nothing else.</li>
+        <li>We keep your child's name and email address, the classes they want to join and your email
+            address. That's all we save. They can open their class notebooks and try writing on them,
+            and we don't save it or show it to their teacher.</li>
+        <li>If you say no, or don't answer within 14 days of our last email, we delete all of it. Their
+            teacher sees that a student couldn't join, but not who.</li>
+        <li>A student who already had work here when we first asked can't open it while they wait. It's
+            deleted too if the answer is no, or doesn't come.</li>
+      </ul>
+      <p><b>After you say yes.</b></p>
+      <ul>
+        <li>Your child joins their class, and we keep what section 2 lists for any student: their work,
+            photos they add to a page, when they worked on it, and their teacher's feedback and grades.
+            Their teachers see it, and so does a family member the teacher gives a code to.</li>
+        <li>Some things stay off: voice recordings, their Google picture, and sending their work or
+            grades to Google Classroom. We don't pass their information to anyone except the companies
+            in section 6 that run Notesanity for us, and none of it goes to an AI.</li>
+      </ul>
+      <p>
+        <b>At any time.</b> We write to you once more, about a day after you say yes. The button in either
+        email lets you take your permission back, which deletes your child's account and everything in
+        it right away. When your child turns 13 the same button lets you say so. Then those limits end,
+        and we delete your email address. To see a copy of what we have, or if you think a child is here
+        without a parent's yes, <a href="/contact">write to us</a>. You don't need an account.
       </p>
 
       <h2 id="sharing">6. Who else processes it</h2>
@@ -218,6 +250,7 @@ export default () =>
         <tr><th>What</th><th>Kept</th></tr>
         <tr><td>Schoolwork, notebooks and grades</td><td>While the school's account is open, unless the school deletes them sooner</td></tr>
         <tr><td>Account details</td><td>While the account exists</td></tr>
+        <tr><td>A student under 13 whose parent says no, takes it back or doesn't answer</td><td>Everything is erased at once: on a no, or 14 days after our last email to the parent</td></tr>
         <tr><td>Deleted accounts, notebooks and schools</td><td>30 days, restorable on the school's request, then permanently erased</td></tr>
         <tr><td>Sign-in sessions</td><td>30 days, or sooner if you sign out everywhere, change your password or are blocked by your school</td></tr>
         <tr><td>Sign-in links</td><td>20 minutes, and single use; canceled sooner by any of the same</td></tr>
@@ -253,7 +286,9 @@ export default () =>
       <h2 id="rights">9. Access, correction and deletion</h2>
       <p>
         <b>Students and parents:</b> ask your school. Because the school controls the records, it is
-        the school that decides and instructs us, and it can reach everything we hold about a child.
+        the school that decides and instructs us, and it can reach everything we hold about a child. If
+        your child is under 13 and you gave the permission yourself, come straight to us, or use the
+        button in our emails.
       </p>
       <p>
         <b>Schools:</b> email <a href="mailto:support@notesanity.com">support@notesanity.com</a> from

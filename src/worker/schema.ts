@@ -1389,3 +1389,35 @@ migrate("046_blocked", async () => {
   if (!has("blocked_at")) await db.prepare(`ALTER TABLE users ADD COLUMN blocked_at TEXT`).run();
   if (!has("blocked_by")) await db.prepare(`ALTER TABLE users ADD COLUMN blocked_by TEXT`).run();
 });
+
+/**
+ * Students under 13 in a teacher's own space, and the parents they ask (see
+ * lib/parents.ts). `age_ok_at` is when a student passed the question or a
+ * parent agreed; `under_13_at` is when a student said they're younger, and
+ * stays after a parent agrees. The date of birth is never kept. `class_ids`
+ * are classes joined once it's settled, a link's id is a hash, and
+ * `too_young` counts students a class lost this way, never who. Schema only.
+ */
+migrate("047_parents", async () => {
+  const has = async (table: string, col: string) =>
+    ((await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>()).results ?? []).some((c) => c.name === col);
+  if (!(await has("users", "age_ok_at"))) await db.prepare(`ALTER TABLE users ADD COLUMN age_ok_at TEXT`).run();
+  if (!(await has("users", "under_13_at"))) await db.prepare(`ALTER TABLE users ADD COLUMN under_13_at TEXT`).run();
+  if (!(await has("classes", "too_young"))) await db.prepare(`ALTER TABLE classes ADD COLUMN too_young INTEGER NOT NULL DEFAULT 0`).run();
+  await db.batch([
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS parent_asks (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        email TEXT NOT NULL DEFAULT '',
+        class_ids TEXT NOT NULL DEFAULT '[]',
+        sends INTEGER NOT NULL DEFAULT 0,
+        asked_at TEXT,
+        ok_at TEXT,
+        thanked_at TEXT,
+        created_at TEXT NOT NULL
+      )`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_parent_asks_email ON parent_asks(email)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS parent_links (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_parent_links_user ON parent_links(user_id)`),
+  ]);
+});

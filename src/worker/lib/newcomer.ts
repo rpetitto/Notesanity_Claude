@@ -1,61 +1,18 @@
-import type { Context } from "hono";
 import { currentEnv, db } from "../platform";
-import { HttpError, roleForDomain, orgForDomain } from "./session";
+import { roleForDomain, orgForDomain } from "./session";
 import { queueMail } from "./mailqueue";
-import { cookieValues, setSiteCookie } from "./subdomain";
 
 /**
- * The questions asked of someone new whom no school is vouching for.
- *
- * A school answers for its students' ages and its teachers' jobs. In a
- * teacher's own space there is no school, so the person is asked: a student
- * when they were born, a teacher whether they are an adult who teaches. Asked
- * once, before the account is first used, and only after the address is proven,
- * so that being asked never tells a stranger who has an account.
+ * New teachers whom no school is vouching for yet: one opening a space of
+ * their own says they're an adult who teaches, and one on a domain shared by
+ * staff and students waits for an admin. Asked only after the address is
+ * proven, so that being asked never tells a stranger who has an account.
+ * Students with no school are asked their age instead; see `lib/parents.ts`.
  */
 
-/** Youngest a student can be without their school's say-so: under this, US law wants a parent's or school's consent. */
-const MIN_AGE = 13;
-
-export type Question = "birth" | "adult";
-export interface Answers { birthYear?: unknown; birthMonth?: unknown; adult?: unknown }
-
-/** Never says what age would have worked: that would be an invitation to try again. */
-export const NOT_OLD_ENOUGH = "You can't use Notesanity on your own yet. Ask your teacher about using it through your school.";
-
-const GATE_COOKIE = "notesanity_age";
-/** Long enough that going back to change the answer doesn't work; short enough not to lock a shared computer for the day. */
-const GATE_SECONDS = 3600;
-
-export const askedTooYoung = (c: Context) => cookieValues(c, GATE_COOKIE).includes("1");
-export const rememberTooYoung = (c: Context) => setSiteCookie(c, GATE_COOKIE, "1", GATE_SECONDS);
-
-/** Whether someone born that month has surely turned MIN_AGE. In the month itself we can't know, so not yet. */
-export function oldEnough(year: number, month: number, today = new Date()): boolean {
-  return (today.getUTCFullYear() - year) * 12 + (today.getUTCMonth() + 1 - month) > MIN_AGE * 12;
-}
-
-/**
- * Check the answer to `question`. Returns "ask" when there isn't a usable one,
- * "young" for someone who can't come in, and "ok" otherwise. The date of birth
- * is looked at here and goes no further: nothing stores it.
- */
-export function checkAnswer(question: Question, a: Answers): "ok" | "ask" | "young" {
-  if (question === "adult") return a.adult === true || a.adult === "1" ? "ok" : "ask";
-  const year = Number(a.birthYear), month = Number(a.birthMonth);
-  const thisYear = new Date().getUTCFullYear();
-  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12 || year < thisYear - 110 || year > thisYear) return "ask";
-  return oldEnough(year, month) ? "ok" : "young";
-}
-
-/** Forget an address that asked to come in and couldn't. An account a teacher already made for it is theirs to remove. */
-export async function forgetAddress(email: string) {
-  const known = await db.prepare(`SELECT 1 AS yes FROM users WHERE email = ?`).bind(email).first();
-  await db.batch([
-    db.prepare(`DELETE FROM auth_tokens WHERE email = ?`).bind(email),
-    ...(known ? [] : [db.prepare(`DELETE FROM mail_log WHERE address = ?`).bind(email)]),
-  ]);
-}
+export type Question = "adult";
+export interface Answers { adult?: unknown }
+export const isAdult = (a: Answers) => a.adult === true || a.adult === "1";
 
 /**
  * Whether a new teacher on this school's address waits for an admin. Only when
@@ -109,8 +66,4 @@ export async function tellConfirmed(orgId: string, email: string) {
       action: { label: "Open Notesanity", url: home() },
     },
   });
-}
-
-export class TooYoungError extends HttpError {
-  constructor() { super(403, NOT_OLD_ENOUGH); }
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useDistrict, useSession } from "./lib/session";
 import { Spinner, ErrorNote } from "./components/Shell";
@@ -7,6 +7,9 @@ import { api } from "./lib/api";
 import { usePrefetchScreens } from "./lib/prefetch";
 import Landing from "./pages/Landing";
 import RolePicker from "./pages/RolePicker";
+import Birthday from "./components/Birthday";
+const Waiting = lazy(() => import("./pages/Waiting"));
+const Parent = lazy(() => import("./pages/Parent"));
 import TeacherHome from "./pages/TeacherHome";
 import StudentHome from "./pages/StudentHome";
 import ClassView from "./pages/ClassView";
@@ -124,11 +127,17 @@ function useRightAddress(signedIn: boolean, home: string | null, loading: boolea
 }
 
 export default function App() {
+  // Where a parent's email leads. It works whoever is signed in on this device, and signs nobody in.
+  const { pathname } = useLocation();
+  return pathname === "/parent" ? <Suspense fallback={<Spinner />}><Parent /></Suspense> : <SignedInApp />;
+}
+
+function SignedInApp() {
   const session = useSession();
   const { user, isLoading, error } = session;
   const moving = useRightAddress(!!user, session.home, isLoading);
-  usePrefetchScreens(user?.role === "teacher" || user?.role === "student" ? user.role : undefined);
-  useWarmScreens(!!user && user.role !== "pending");
+  usePrefetchScreens(user?.ageGate ? undefined : user?.role === "teacher" || user?.role === "student" ? user.role : undefined);
+  useWarmScreens(!!user && user.role !== "pending" && !user.ageGate);
 
   if (isLoading || moving) return <Spinner label="Starting Notesanity…" />;
   // A signed-in Google account can still be refused (wrong email domain), so the
@@ -148,6 +157,10 @@ export default function App() {
       </Routes>
     );
   }
+
+  // A student no school speaks for: how old they are first, then a parent if they're under 13.
+  if (user.ageGate === "ask") return <Birthday />;
+  if (user.ageGate === "waiting") return <Suspense fallback={<Spinner />}><Waiting /></Suspense>;
 
   // A family account sees its children and its settings, and nothing else.
   if (user.role === "guardian") {

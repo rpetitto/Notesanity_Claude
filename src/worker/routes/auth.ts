@@ -18,9 +18,10 @@ import { renderEmail } from "../lib/email";
 import { logMail } from "../lib/maillog";
 import { SUPERADMIN_EMAILS } from "../schema";
 import type { Context } from "hono";
-import { BlockedError, HttpError, PUBLIC_MAIL_DOMAINS, clearImpersonateCookie, endAccessStatements, handler, noOrgsYet, now, orgForDomain, roleForDomain, setLocalSessionResolver, throttle, uid } from "../lib/session";
+import { ageGate, isUnder13, userWithSchool, BlockedError, HttpError, PUBLIC_MAIL_DOMAINS, clearImpersonateCookie, endAccessStatements, handler, noOrgsYet, now, orgForDomain, roleForDomain, setLocalSessionResolver, throttle, uid } from "../lib/session";
 import { NO_CODE_MESSAGE, linkGuardian, lookupCode, requireCode } from "../lib/family";
-import { type Answers, type Question, TooYoungError, askAdmins, askedTooYoung, checkAnswer, forgetAddress, rememberTooYoung, teacherWaits } from "../lib/newcomer";
+import { type Answers, type Question, askAdmins, isAdult, teacherWaits } from "../lib/newcomer";
+import { holdClass } from "../lib/parents";
 import { confirmPage } from "../lib/confirm-page";
 import { joinClass } from "./classes";
 import { assignSubdomain, cookieDomain, cookieValues, setSiteCookie } from "../lib/subdomain";
@@ -145,7 +146,7 @@ async function localSessionUser(c: Context) {
   const match = [null, sessionCookie(c)] as const;
   if (!match[1]) return null;
   const row = await db
-    .prepare(`SELECT u.*, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND u.blocked_at IS NULL`)
+    .prepare(`SELECT u.*, o.solo AS org_solo, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN orgs o ON o.id = u.org_id WHERE s.id = ? AND u.blocked_at IS NULL`)
     .bind(match[1])
     .first<any>();
   if (!row) return null;
@@ -271,35 +272,23 @@ async function canCreate(email: string, intent: Intent): Promise<boolean> {
 }
 
 /**
- * What this person must answer before their account is made or first used, if
- * anything. Only for people no school vouches for (see lib/newcomer.ts): a new
- * teacher taking a space of their own, a student joining one, and a student a
- * teacher added to one who has never signed in.
+ * What this person must answer before their account is made, if anything: a new
+ * teacher taking a space of their own says they're an adult who teaches. A
+ * student with no school is asked when they were born instead, once they're
+ * signed in and before anything else opens (see lib/parents.ts).
  */
 export async function questionFor(email: string, intent: Intent): Promise<Question | null> {
-  const existing = await db
-    .prepare(`SELECT u.role, u.last_seen_at, o.solo FROM users u LEFT JOIN orgs o ON o.id = u.org_id WHERE u.email = ?`)
-    .bind(email)
-    .first<{ role: string; last_seen_at: string | null; solo: number | null }>();
-  if (existing) return existing.solo && existing.role === "student" && !existing.last_seen_at ? "birth" : null;
-  if (intent.door !== "teacher" && intent.door !== "student") return null;
+  if (intent.door !== "teacher") return null;
+  if (await db.prepare(`SELECT 1 AS yes FROM users WHERE email = ?`).bind(email).first()) return null;
   if (await noOrgsYet()) return null;
-  if (await resolveOrgFor(email)) return null;
-  if (intent.door === "teacher") return "adult";
-  return (await soloClassFor(intent.classCode)) ? "birth" : null;
+  return (await resolveOrgFor(email)) ? null : "adult";
 }
 
 /** Ask, check, and note the answer on the intent. Returns the question still to be answered, or null to carry on. */
-async function askNewcomer(c: Context, email: string, intent: Intent, answers: Answers): Promise<Question | null> {
+async function askNewcomer(email: string, intent: Intent, answers: Answers): Promise<Question | null> {
   const question = await questionFor(email, intent);
   if (!question) return null;
-  const verdict = question === "birth" && askedTooYoung(c) ? "young" : checkAnswer(question, answers);
-  if (verdict === "ask") return question;
-  if (verdict === "young") {
-    rememberTooYoung(c);
-    await forgetAddress(email);
-    throw new TooYoungError();
-  }
+  if (!isAdult(answers)) return question;
   intent.answered = question;
   return null;
 }
@@ -322,6 +311,9 @@ async function soloSpaceFor(email: string, name?: string): Promise<string> {
 /** After sign-in: a class code that came along joins that class. */
 export async function joinWithCode(user: { id: string; org_id: string; role: string }, intent: Intent) {
   if (!intent.classCode || user.role !== "student") return;
+  // Not in the class, or on the teacher's list, before their age is settled.
+  const full = await userWithSchool(user.id);
+  if (full && ageGate(full)) { await holdClass(full, intent.classCode).catch(() => {}); return; }
   // Signing in worked; a class that turns out to be full shouldn't undo that.
   await joinClass(user, intent.classCode).catch(() => {});
 }
@@ -389,7 +381,6 @@ export async function findOrCreateUser(email: string, name?: string, intent: Int
   if (!resolved && intent.door === "student") {
     const cls = await soloClassFor(intent.classCode);
     if (!cls) throw new HttpError(403, STUDENT_ADDRESS_MESSAGE);
-    if (intent.answered !== "birth") throw new HttpError(403, "Tell us when you were born to join this class.");
     const id = uid();
     await db
       .prepare(
@@ -584,7 +575,7 @@ async function issueToken(address: string, purpose: string, intent: Intent = {},
  * production) and a request to localhost, so a stray var can't turn it on
  * for the real site.
  */
-function devLinks(c: Context): boolean {
+export function devLinks(c: Context): boolean {
   const env = currentEnv() as Record<string, unknown>;
   const host = new URL(c.req.url).hostname;
   return env.AUTH_DEV_LINKS === "1" && (host === "localhost" || host === "127.0.0.1");
@@ -718,17 +709,9 @@ app.post("/api/auth/magic/callback", handler(async (c) => {
   const { row, intent } = live;
 
   // Before the link is used up, so a missed box can be filled in and sent again.
-  try {
-    const question = await askNewcomer(c, row.email, intent, form);
-    if (question) {
-      return sendConfirmPage(c, {
-        token, email: row.email, purpose: row.purpose, question,
-        problem: question === "birth" ? "Choose the month and year you were born." : "Tick the box to carry on.",
-      }, 400);
-    }
-  } catch (e) {
-    if (e instanceof TooYoungError) return c.redirect("/?auth_error=not_yet", 303);
-    throw e;
+  const question = await askNewcomer(row.email, intent, form);
+  if (question) {
+    return sendConfirmPage(c, { token, email: row.email, purpose: row.purpose, question, problem: "Tick the box to carry on." }, 400);
   }
 
   // Claimed in one statement, so two clicks at once can't both get in. The
@@ -924,7 +907,7 @@ app.post("/api/auth/google", handler(async (c) => {
   const address = normalize(claims.email!);
 
   // The browser asks, then sends the same credential back with the answer.
-  const needs = await askNewcomer(c, address, intent, body);
+  const needs = await askNewcomer(address, intent, body);
   if (needs) return c.json({ ok: false, needs });
 
   // Throws 403 with the domain message when the address belongs to no school,
@@ -932,9 +915,12 @@ app.post("/api/auth/google", handler(async (c) => {
   const user = await findOrCreateUser(address, claims.name, intent);
 
   // Google is the authority on these two, so keep them fresh on every sign-in.
+  // A child's picture is never kept, nor one of someone who may turn out to be a child.
+  const school = await userWithSchool(user.id);
+  const picture = school && (ageGate(school) || isUnder13(school)) ? null : claims.picture ?? user.picture ?? null;
   await db
     .prepare(`UPDATE users SET name = ?, picture = ?, last_seen_at = ? WHERE id = ?`)
-    .bind(claims.name?.trim() || user.name, claims.picture ?? user.picture ?? null, now(), user.id)
+    .bind(claims.name?.trim() || user.name, picture, now(), user.id)
     .run();
 
   await claimCode(user, intent);

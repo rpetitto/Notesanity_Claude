@@ -151,7 +151,7 @@ function RosterList({
 }
 
 interface GradeRow {
-  student: { id: string; name: string; email: string; picture?: string | null };
+  student: { id: string; name: string; email: string; picture?: string | null; under13?: number };
   status: string;
   submittedAt: string | null;
   returnedAt: string | null;
@@ -510,7 +510,9 @@ export default function Grading() {
    * assignment it was posted as, and a letter as its value out of 100 (A 95,
    * B 85 … shared/grades.mjs) — the number Notesanity's own averages use.
    */
-  const classroomGradesFor = (target: GradeRow[]): ClassroomGrade[] => {
+  const classroomGradesFor = (all: GradeRow[]): ClassroomGrade[] => {
+    // A child's grades stay here: a parent's yes by email doesn't cover passing them on.
+    const target = all.filter((r) => !r.student.under13);
     if (assignment?.grading === "points") {
       return target
         .filter((r) => r.grade.points !== null)

@@ -1,6 +1,6 @@
 import { app, db } from "../platform";
 import {
-  handler, now, uid, SQL_UUID, requireUser, requireClassTeacher, requireClassMember, HttpError, param,} from "../lib/session";
+  handler, now, uid, SQL_UUID, requireUser, requireClassTeacher, requireClassMember, HttpError, param, isUnder13 } from "../lib/session";
 import { gradeContribution } from "../../shared/grades.mjs";
 import { KEYABLE, checkAnswer, letterFor } from "../../shared/answers.mjs";
 import { logActivity } from "../lib/activity";
@@ -444,7 +444,8 @@ app.get("/api/assignments/:id", handler(async (c) => {
       assignment: { ...base, dueAt: sub?.due_override ?? base.dueAt, extended: !!sub?.due_override },
       isTeacher: false,
       studentId: user.id,
-      classroom: course?.google_course_id ? { courseId: course.google_course_id, courseworkId: a.google_coursework_id as string } : null,
+      // A child's work isn't passed on to Google (lib/parents.ts).
+      classroom: course?.google_course_id && !isUnder13(user) ? { courseId: course.google_course_id, courseworkId: a.google_coursework_id as string } : null,
       submission: {
         status: sub?.status ?? "not_started",
         submittedAt: sub?.submitted_at ?? null,
@@ -462,7 +463,7 @@ app.get("/api/assignments/:id", handler(async (c) => {
 
   const roster = await db
     .prepare(
-      `SELECT u.id, u.name, u.email, u.picture FROM enrollments e JOIN users u ON u.id = e.user_id
+      `SELECT u.id, u.name, u.email, u.picture, u.under_13_at IS NOT NULL AS under13 FROM enrollments e JOIN users u ON u.id = e.user_id
         WHERE e.class_id = ? AND e.role = 'student' AND e.status = 'active' ORDER BY u.name`,
     )
     .bind(a.class_id)
@@ -765,7 +766,7 @@ async function checkSheet(a: any) {
          FROM fields WHERE notebook_id = ? AND archived = 0 AND type IN (${KEYABLE_SQL}) AND page_id IN (${ph})`,
     ).bind(a.notebook_id, ...pageIds),
     db.prepare(
-      `SELECT u.id, u.name, u.email, u.picture FROM enrollments e JOIN users u ON u.id = e.user_id
+      `SELECT u.id, u.name, u.email, u.picture, u.under_13_at IS NOT NULL AS under13 FROM enrollments e JOIN users u ON u.id = e.user_id
         WHERE e.class_id = ? AND e.role = 'student' AND e.status = 'active' ORDER BY u.name`,
     ).bind(a.class_id),
     db.prepare(`SELECT id, student_id FROM instances WHERE notebook_id = ?`).bind(a.notebook_id),

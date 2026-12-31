@@ -85,6 +85,8 @@ function userParts(id: string): Part[] {
     { table: "family_codes", where: "student_id = ?", params: [id] },
     { table: "user_tours", where: "user_id = ?", params: [id] },
     { table: "plan_seats", where: "user_id = ?", params: [id] },
+    { table: "parent_asks", where: "user_id = ?", params: [id] },
+    { table: "parent_links", where: "user_id = ?", params: [id] },
   ];
 }
 
@@ -231,35 +233,43 @@ export async function purgeExpired(limit = 20) {
     .prepare(`SELECT * FROM trash WHERE restored_at IS NULL AND purged_at IS NULL AND purge_after <= ? ORDER BY purge_after LIMIT ?`)
     .bind(now(), limit)
     .all<any>();
-  for (const t of due.results ?? []) {
-    const obj = await storage.get(snapshotKey(t.id));
-    const snap = obj ? (JSON.parse(await obj.text()) as Snapshot) : { parts: [], prefixes: [] };
-    for (const prefix of snap.prefixes) {
-      const objects = await storage.listAll(prefix);
-      await storage.deleteMany(objects.keys.map((o) => o.key));
-    }
-    // A student's work in class notebooks, left in place while it could come back.
-    if (snap.studentWork) {
-      const insts = await db
-        .prepare(`SELECT id, notebook_id FROM instances WHERE student_id = ?`)
-        .bind(snap.studentWork)
-        .all<{ id: string; notebook_id: string }>();
-      for (const i of insts.results ?? []) {
-        const layers = await db.prepare(`SELECT page_id, kind FROM layers WHERE instance_id = ?`).bind(i.id).all<{ page_id: string; kind: string }>();
-        await deleteInk((layers.results ?? []).map((l) => inkKey(i.notebook_id, i.id, l.page_id, l.kind)));
-        const uploads = await db.prepare(`SELECT asset_key FROM field_values WHERE instance_id = ? AND asset_key IS NOT NULL`).bind(i.id).all<{ asset_key: string }>();
-        await storage.deleteMany((uploads.results ?? []).map((u) => u.asset_key));
-        await db.batch([
-          db.prepare(`DELETE FROM layer_chunks WHERE layer_id IN (SELECT id FROM layers WHERE instance_id = ?)`).bind(i.id),
-          db.prepare(`DELETE FROM layers WHERE instance_id = ?`).bind(i.id),
-          db.prepare(`DELETE FROM field_values WHERE instance_id = ?`).bind(i.id),
-          db.prepare(`DELETE FROM instances WHERE id = ?`).bind(i.id),
-        ]);
-      }
-    }
-    if (t.kind === "user") await erasePerson(t, snap);
-    await storage.deleteMany([snapshotKey(t.id)]);
-    await db.prepare(`UPDATE trash SET purged_at = ?, label = ?, detail = '' WHERE id = ?`).bind(now(), erasedLabel(t.kind), t.id).run();
-  }
+  for (const t of due.results ?? []) await eraseTrash(t);
   return (due.results ?? []).length;
+}
+
+/** Delete an account and everything in it now, with no 30 days to change anyone's mind: a child whose parent didn't agree. */
+export async function eraseUserNow(userId: string, actorId: string) {
+  const id = await trashUser(userId, actorId);
+  await eraseTrash(await db.prepare(`SELECT * FROM trash WHERE id = ?`).bind(id).first<any>());
+}
+
+async function eraseTrash(t: any) {
+  const obj = await storage.get(snapshotKey(t.id));
+  const snap = obj ? (JSON.parse(await obj.text()) as Snapshot) : { parts: [], prefixes: [] };
+  for (const prefix of snap.prefixes) {
+    const objects = await storage.listAll(prefix);
+    await storage.deleteMany(objects.keys.map((o) => o.key));
+  }
+  // A student's work in class notebooks, left in place while it could come back.
+  if (snap.studentWork) {
+    const insts = await db
+      .prepare(`SELECT id, notebook_id FROM instances WHERE student_id = ?`)
+      .bind(snap.studentWork)
+      .all<{ id: string; notebook_id: string }>();
+    for (const i of insts.results ?? []) {
+      const layers = await db.prepare(`SELECT page_id, kind FROM layers WHERE instance_id = ?`).bind(i.id).all<{ page_id: string; kind: string }>();
+      await deleteInk((layers.results ?? []).map((l) => inkKey(i.notebook_id, i.id, l.page_id, l.kind)));
+      const uploads = await db.prepare(`SELECT asset_key FROM field_values WHERE instance_id = ? AND asset_key IS NOT NULL`).bind(i.id).all<{ asset_key: string }>();
+      await storage.deleteMany((uploads.results ?? []).map((u) => u.asset_key));
+      await db.batch([
+        db.prepare(`DELETE FROM layer_chunks WHERE layer_id IN (SELECT id FROM layers WHERE instance_id = ?)`).bind(i.id),
+        db.prepare(`DELETE FROM layers WHERE instance_id = ?`).bind(i.id),
+        db.prepare(`DELETE FROM field_values WHERE instance_id = ?`).bind(i.id),
+        db.prepare(`DELETE FROM instances WHERE id = ?`).bind(i.id),
+      ]);
+    }
+  }
+  if (t.kind === "user") await erasePerson(t, snap);
+  await storage.deleteMany([snapshotKey(t.id)]);
+  await db.prepare(`UPDATE trash SET purged_at = ?, label = ?, detail = '' WHERE id = ?`).bind(now(), erasedLabel(t.kind), t.id).run();
 }

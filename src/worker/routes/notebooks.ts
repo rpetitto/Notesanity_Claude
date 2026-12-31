@@ -1,3 +1,5 @@
+import { ageGate, currentUser } from "../lib/session";
+import { waitingNotebook } from "../lib/parents";
 import { withoutPhotoDetails } from "../lib/photo";
 import { app, db, storage } from "../platform";
 import {
@@ -44,6 +46,13 @@ const FAMILY_READS = "Families can look at a child's work, not change it.";
 export async function notebookAccess(c: any, notebookId: string) {
   const nb = await db.prepare(`SELECT * FROM notebooks WHERE id = ?`).bind(notebookId).first<any>();
   if (!nb) throw new HttpError(404, "Notebook not found");
+
+  // A child waiting for a parent may try a class notebook (lib/parents.ts):
+  // that takes the page document and the pictures on it, and nothing else here.
+  if (c.req.method === "GET" && /\/(asset|media)$/.test(new URL(c.req.url).pathname)) {
+    const child = await currentUser(c);
+    if (child && ageGate(child) === "waiting") return { nb: await waitingNotebook(child, notebookId), user: child, isTeacher: false };
+  }
 
   // A family reading along: only reads, only a class one of their children is
   // in, and only what that child could open themselves — so the page images

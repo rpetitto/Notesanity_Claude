@@ -39,12 +39,16 @@ export interface EmailContent {
   /** Body paragraphs, plain text — they are escaped, not parsed as markup. */
   body: string[];
   action?: { label: string; url: string };
+  /** Short facts under the text, each with a bold lead. */
+  list?: { title: string; detail: string }[];
+  /** Quieter links under the button. */
+  links?: { label: string; url: string }[];
   /** Quieter closing line, e.g. what to do if this wasn't you. */
   note?: string;
 }
 
 export function renderEmail(content: EmailContent): { html: string; text: string } {
-  const { preheader, heading, body, action, note } = content;
+  const { preheader, heading, body, action, note, list = [], links = [] } = content;
 
   const paragraphs = body
     .map(
@@ -52,6 +56,11 @@ export function renderEmail(content: EmailContent): { html: string; text: string
         `<p style="margin:0 0 14px;font-family:${BODY};font-size:17px;line-height:1.5;color:${PINE}">${esc(p)}</p>`,
     )
     .join("");
+
+  const after = [
+    ...links.map((l) => `<p style="margin:12px 0 0;font-family:${BODY};font-size:16px;line-height:1.5"><a href="${esc(l.url)}" style="color:${PINE};font-weight:700">${esc(l.label)}</a></p>`),
+    ...list.map((l, i) => `<p style="margin:${i ? 10 : 22}px 0 0;font-family:${BODY};font-size:16px;line-height:1.5;color:${PINE}"><b>${esc(l.title)}.</b> ${esc(l.detail)}</p>`),
+  ].join("");
 
   const button = action
     ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 6px">
@@ -97,6 +106,7 @@ export function renderEmail(content: EmailContent): { html: string; text: string
         <h1 style="margin:0 0 14px;font-family:${DISPLAY};font-size:24px;line-height:1.25;font-weight:700;color:${PINE}">${esc(heading)}</h1>
         ${paragraphs}
         ${button}
+        ${after}
       </td></tr>
 
       ${note
@@ -119,6 +129,8 @@ export function renderEmail(content: EmailContent): { html: string; text: string
     "",
     ...body,
     ...(action ? ["", `${action.label}: ${action.url}`] : []),
+    ...(links.length ? ["", ...links.map((l) => `${l.label}: ${l.url}`)] : []),
+    ...(list.length ? ["", ...list.map((l) => `${l.title}: ${l.detail}`)] : []),
     ...(note ? ["", note] : []),
   ].join("\n");
 

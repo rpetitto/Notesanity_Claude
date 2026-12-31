@@ -100,10 +100,17 @@ names.
 - **Opening an emailed link changes nothing.** `GET /api/auth/magic/callback`
   shows a button; its POST signs in. School mail scanners open every link, so
   never make a GET use a token up. Tests go through `tests/e2e/open-link.mjs`.
-- **People no school vouches for are asked first** (`lib/newcomer.ts`): 13 or
-  over to join a teacher's own classroom, 18 or over to open one. Asked after
-  the address is proven and never stored. On a domain staff and students share,
-  a new teacher is `pending` until an admin confirms. `tests/e2e/run.sh newcomers`.
+- **Where no school speaks for a student, a parent does** (`lib/parents.ts`, `shared/age.ts`, `pages/Waiting.tsx`,
+  `pages/Parent.tsx`; the same rules as Flipisode). In a teacher's own space every student says when they were
+  born before anything opens; keep `users.age_ok_at` / `under_13_at`, never the date, and never hint at which age
+  counts. `ageGate` in `requireUser` stops them everywhere else, so a new route must go through `requireUser`.
+  Under 13 they wait: a parent's one press sets `age_ok_at`; until then nothing they do may be written down.
+  `under_13_at` stays after a yes, and a yes by email only holds while a child's work isn't passed on: anything
+  new that shares, records or shows work outside the class checks `isUnder13`. No answer in 14 days, or a no, and
+  `forgetStudent` erases it all at once. The email the day after a yes is required by the rules; don't drop it.
+- **New teachers no school vouches for** (`lib/newcomer.ts`): 18 or over to open a classroom, asked after the
+  address is proven. On a domain staff and students share, a new teacher is `pending` until an admin confirms.
+  `tests/e2e/run.sh newcomers` covers both of these.
 - **Every uploaded picture goes through `withoutPhotoDetails`** (`lib/photo.ts`)
   before `storage.put`, so no photo carries where it was taken.
 - **What's kept, and for how long, is on the privacy page.** `purgeOldRecords`

@@ -14,6 +14,7 @@ import { app, auth, cron, db } from "./platform";
 
 import "./schema";
 import "./routes/auth";
+import "./routes/parents";
 import "./routes/me";
 import "./routes/classes";
 import "./routes/notebooks";

@@ -1,6 +1,6 @@
 import { withoutPhotoDetails } from "../lib/photo";
 import { app, db, storage } from "../platform";
-import { fileHeaders, handler, now, uid, requireUser, HttpError, param} from "../lib/session";
+import { isUnder13, fileHeaders, handler, now, uid, requireUser, HttpError, param} from "../lib/session";
 import { childrenInClass } from "../lib/family";
 import { coalesceStatement, insertActivity, lockFrom, logActivity, pageLock, pageLockStatement, type LogInput } from "../lib/activity";
 import {
@@ -535,6 +535,7 @@ app.post("/api/notebooks/:id/responses/:fieldId", handler(async (c) => {
   if (field.type !== "image" && field.type !== "audio") {
     throw new HttpError(400, "That field doesn't accept a file");
   }
+  if (field.type === "audio" && isUnder13(user)) throw new HttpError(403, "Voice recording is off for students under 13. Type or write your answer on the page.");
   // Handed in means handed in: a photo or recording can't be swapped under a grade.
   const lock = await pageLock(instance.student_id, nb.id, field.page_id);
   if (lock) throw new HttpError(423, `This page is locked — you handed it in for "${lock.title}".`);

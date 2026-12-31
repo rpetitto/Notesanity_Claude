@@ -36,6 +36,8 @@ const SWATCHES = [
 type ClassAssignmentRow = AssignmentSummary & Partial<AssignmentCardData>;
 
 interface ClassDetail {
+  /** Teachers only: how many couldn't join because no parent agreed, since they last pressed OK. */
+  tooYoung?: number;
   id: string;
   name: string;
   section: string;
@@ -64,6 +66,8 @@ interface RosterRow {
   role: "teacher" | "student";
   status: string;
   backfill_pending: number;
+  /** Under 13, with a parent's yes. One who is still waiting for it isn't marked. */
+  under_13?: number;
   joined_at: string;
 }
 
@@ -360,6 +364,7 @@ function BackfillModal({
 }
 
 function InviteModal({ classId, onClose }: { classId: string; onClose: () => void }) {
+  const { org } = useSession();
   const qc = useQueryClient();
   const [text, setText] = useState("");
   useEscapeClose(onClose);
@@ -395,6 +400,11 @@ function InviteModal({ classId, onClose }: { classId: string; onClose: () => voi
         They'll get an email inviting them in. Invites go out over a few minutes, so a large class won't all
         arrive at once.
       </p>
+      {org?.solo && (
+        <p className="mb-3 text-[16px] text-pine/70">
+          Only add students who are 13 or older. Give younger ones the class code instead, so a parent is asked first.
+        </p>
+      )}
       <Label>Emails (comma or newline separated)</Label>
       <Textarea
         autoFocus
@@ -1282,6 +1292,11 @@ export default function ClassView() {
   });
 
   const { user } = useSession();
+  const tooYoungSeen = useMutation({
+    mutationFn: () => api.post(`/api/classes/${id}/too-young-seen`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["class", id] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
   const classQ = useQuery({
     queryKey: ["class", id],
     queryFn: () => api.get<ClassResponse>(`/api/classes/${id}`),
@@ -1966,6 +1981,14 @@ export default function ClassView() {
               ))}
             </ul>
           </Card>
+          {!!classQ.data.class.tooYoung && (
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[18px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] px-4 py-3 text-[16px] text-[#5c4611]" data-testid="too-young">
+              <span className="min-w-[200px] flex-1">
+                {classQ.data.class.tooYoung === 1 ? "A student" : `${classQ.data.class.tooYoung} students`} under 13 couldn't join, because no parent gave permission. We don't keep who it was.
+              </span>
+              <Button type="button" onClick={() => tooYoungSeen.mutate()} disabled={tooYoungSeen.isPending}>OK</Button>
+            </div>
+          )}
           {classQ.data.roster.length === 0 && <EmptyState title="No students yet" body="Share the join code or invite students by email." />}
           {/* The list clips to its own radius: rows paint a hover background edge
               to edge, and without clipping the first and last rows fill the card's
@@ -1987,6 +2010,7 @@ export default function ClassView() {
                         <span className="block truncate text-[16px] text-pine/70">{r.email}</span>
                       </span>
                     </Link>
+                    {!!r.under_13 && <Chip tone="quiet" className="shrink-0">Under 13</Chip>}
                     <span className="hidden shrink-0 text-[16px] text-pine/50 sm:block">Joined {relativeTime(r.joined_at)}</span>
                     <Link
                       to={`/classes/${id}/students/${r.id}`}

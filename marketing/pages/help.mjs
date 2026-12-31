@@ -143,16 +143,24 @@ const BODY = () => `
         `Yes. Choose <b>Teacher</b> and sign in with any address, and you get a classroom of your own:
          the same app, on the Free plan, with Pro when you want it. Your students join with your
          class's code — they choose <b>Student</b>, enter it, and sign in with any address — or you
-         invite them by email. Students in a classroom of your own have to be 13 or older. Nobody
-         else lands in your classroom.`,
+         invite them by email. Students under 13 need a parent's permission first, so give them the
+         code rather than adding them yourself. Nobody else lands in your classroom.`,
       ],
       [
         "Can children under 13 use it?",
-        `Yes, through their school. US law asks for a parent's or school's consent before a child under
-         13 signs up, and a school on Notesanity gives it. In a classroom you've opened on your own
-         there's no school to do that, so we ask each new student when they were born and only let in
-         those who are 13 or older. We don't keep the answer. If you teach younger students,
-         <a href="/contact">ask us about setting up your school</a>.`,
+        `Yes. At a school on Notesanity, the school gives the permission US law asks for, and nothing
+         changes for you. In a classroom you've opened on your own, a parent does. We ask each new
+         student when they were born, and don't keep the date. A student under 13 types a parent's
+         email address, and we send that person one button to press. Until they do, the student can
+         open your notebooks and try them, but nothing is saved. After a yes they're in your class,
+         without voice recording and without anything going to Google Classroom.`,
+      ],
+      [
+        "A student under 13 is waiting for a parent. What can I do?",
+        `Ask the parent to look for our email, in the spam folder too. The student can send it again or
+         correct the address from their own screen. You won't see who is waiting. If no parent says yes
+         within 14 days, or one says no, we delete the account, and your class's <b>Roster</b> tells you
+         that a student couldn't join.`,
       ],
     ])}
 

@@ -58,6 +58,10 @@ export interface Me {
   role: "teacher" | "student" | "pending" | "guardian";
   /** "teacher" while an admin is yet to confirm someone who asked to be one. */
   requestedRole?: string;
+  /** A student who has yet to say when they were born, or is under 13 and waiting for a parent. */
+  ageGate?: "ask" | "waiting" | null;
+  /** Under 13 with a parent's yes: no voice recording. */
+  under13?: boolean;
   /** Children linked to this account — a parent's, or a teacher who is also a parent. */
   childCount?: number;
   isAdmin: boolean;

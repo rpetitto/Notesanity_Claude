@@ -1,3 +1,4 @@
+import { forgetUnanswered, thankParents } from "../lib/parents";
 /**
  * Superadmin: the whole system, in one place.
  *
@@ -490,7 +491,7 @@ app.get("/api/admin/trash", handler(async (c) => {
 app.post("/api/admin/trash/purge-due", handler(async (c) => {
   await requireSuperadmin(c);
   const purged = await purgeExpired(100);
-  return c.json({ purged, records: await purgeOldRecords() });
+  return c.json({ purged, records: await purgeOldRecords(), thanked: await thankParents(), unanswered: await forgetUnanswered() });
 }));
 
 app.post("/api/admin/trash/:id/restore", handler(async (c) => {

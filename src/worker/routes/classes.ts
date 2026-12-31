@@ -103,7 +103,8 @@ app.get("/api/classes", handler(async (c) => {
     )
     .bind(user.id, user.id, wantArchived ? 1 : 0, user.id)
     .all();
-  return c.json({ classes: rows.results ?? [] });
+  // How many a class lost to the age rule is for its teacher (the People tab), not its students.
+  return c.json({ classes: (rows.results ?? []).map(({ too_young: _young, ...cls }: any) => cls) });
 }));
 
 app.post("/api/classes", handler(async (c) => {
@@ -166,6 +167,8 @@ app.post("/api/classes/import-classroom", handler(async (c) => {
 
   let added = 0;
   let room = await studentRoom(cls.id);
+  // In a teacher's own space a student may turn out to be a child, whose picture we don't keep.
+  const solo = !!user.org_solo;
   const skipped: { email: string; reason: string }[] = [];
   for (const s of body.students ?? []) {
     const email = s.email?.toLowerCase();
@@ -196,7 +199,7 @@ app.post("/api/classes/import-classroom", handler(async (c) => {
           `INSERT INTO users (id, org_id, email, name, picture, role, is_admin, created_at)
            VALUES (?, ?, ?, ?, ?, 'student', 0, ?)`,
         )
-        .bind(sid, user.org_id, email, s.name || email, s.photoUrl ?? null, now())
+        .bind(sid, user.org_id, email, s.name || email, solo ? null : s.photoUrl ?? null, now())
         .run();
       student = { id: sid } as any;
     }
@@ -231,7 +234,8 @@ app.get("/api/classes/:id", handler(async (c) => {
   const cls = await db.prepare(`SELECT * FROM classes WHERE id = ?`).bind(classId).first<any>();
   const roster = await db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.picture, e.role, e.status, e.backfill_pending, e.created_at AS joined_at
+      `SELECT u.id, u.email, u.name, u.picture, e.role, e.status, e.backfill_pending, e.created_at AS joined_at,
+              u.under_13_at IS NOT NULL AND u.age_ok_at IS NOT NULL AS under_13
          FROM enrollments e JOIN users u ON u.id = e.user_id
         WHERE e.class_id = ? AND e.status = 'active' AND e.role = 'student'
         ORDER BY u.name`,
@@ -283,8 +287,8 @@ app.get("/api/classes/:id", handler(async (c) => {
   return c.json({
     // The raw row minus what a student must not have: the code (so rotating
     // it after a leak actually works) and storage keys.
-    class: (({ join_code: _code, cover_key: _cover, ...safe }) => ({
-      ...safe, hasCover: !!cls.cover_key, joinCode: isTeacher ? cls.join_code : undefined,
+    class: (({ join_code: _code, cover_key: _cover, too_young: _young, ...safe }) => ({
+      ...safe, hasCover: !!cls.cover_key, joinCode: isTeacher ? cls.join_code : undefined, tooYoung: isTeacher ? cls.too_young : undefined,
     }))(cls),
     myRole: isTeacher ? "teacher" : "student",
     roster: isTeacher ? roster.results ?? [] : [],
@@ -292,6 +296,14 @@ app.get("/api/classes/:id", handler(async (c) => {
     notebooks: notebooks.results ?? [],
     me: { id: user.id },
   });
+}));
+
+/** The teacher has read that a student couldn't join because no parent agreed. */
+app.post("/api/classes/:id/too-young-seen", handler(async (c) => {
+  const classId = param(c, "id");
+  await requireClassTeacher(c, classId);
+  await db.prepare(`UPDATE classes SET too_young = 0 WHERE id = ?`).bind(classId).run();
+  return c.json({ ok: true });
 }));
 
 app.patch("/api/classes/:id", handler(async (c) => {

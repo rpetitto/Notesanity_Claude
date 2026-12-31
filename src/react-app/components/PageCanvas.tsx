@@ -56,6 +56,7 @@ import MarkSelection from "./MarkSelection";
 import { renderPageToCanvas } from "../lib/pdf";
 import { isPattern, renderPatternToCanvas, DEFAULT_PATTERN_COLOR } from "../lib/patterns";
 import { cn, relativeTime } from "../lib/utils";
+import { useSession } from "../lib/session";
 import { linkHost, normalizeLink } from "../../shared/links.mjs";
 
 /**
@@ -1877,15 +1878,18 @@ function responseUrl(notebookId: string, fieldId: string, studentId: string | un
  */
 function useResponseProbe(url: string, nonce: number) {
   const [exists, setExists] = useState<boolean | null>(null);
+  // Someone waiting for a parent has nothing saved to find, and asking would leave a refused request in the log.
+  const waiting = !!useSession().user?.ageGate;
   useEffect(() => {
     let canceled = false;
     setExists(null);
+    if (waiting) { setExists(false); return; }
     fetch(url, { method: "HEAD", credentials: "same-origin" })
       .then((res) => { if (!canceled) setExists(res.ok); })
       .catch(() => { if (!canceled) setExists(false); });
     return () => { canceled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, nonce]);
+  }, [url, nonce, waiting]);
   return [exists, setExists] as const;
 }
 
@@ -2014,7 +2018,7 @@ function ResponseImageField({
 const MAX_RECORDING_SECONDS = 180;
 
 function ResponseAudioField({
-  field, style, editable, notebookId, studentId, onResponseUploaded, typeable,
+  field, style, editable: canEdit, notebookId, studentId, onResponseUploaded, typeable,
 }: {
   field: FieldLike;
   style: { left: number; top: number; width: number; height: number };
@@ -2025,6 +2029,9 @@ function ResponseAudioField({
   typeable?: boolean;
 }) {
   const tap = typeable ? { "data-typeable": "1" } : {};
+  // Off for a student under 13, whatever their parent agreed to (lib/parents.ts in the worker).
+  const noVoice = !!useSession().user?.under13;
+  const editable = canEdit && !noVoice;
   const [cacheBust, setCacheBust] = useState(0);
   const url = responseUrl(notebookId, field.id, studentId, cacheBust);
   const [exists, setExists] = useResponseProbe(url, 0);
@@ -2227,7 +2234,7 @@ function ResponseAudioField({
           </div>
         )
       ) : (
-        <div className="flex h-full w-full items-center justify-center text-[14px] text-pine/55">No recording</div>
+        <div className="flex h-full w-full items-center justify-center px-1 text-center text-[14px] leading-tight text-pine/70">{noVoice ? "Recording is off" : "No recording"}</div>
       )}
     </div>
   );

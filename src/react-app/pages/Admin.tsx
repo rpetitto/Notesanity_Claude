@@ -715,6 +715,32 @@ interface TrashItem {
 }
 
 /** Everything a superadmin has deleted: restorable for 30 days, then a record of what went. */
+/** Holds every student under 13 in try-only mode, or lets their parents be asked (the worker's lib/parents.ts). */
+function Under13() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin-under-13"], queryFn: () => api.get<{ heldSince: string | null; waiting: number; allowed: number }>("/api/admin/under-13") });
+  const change = useMutation({
+    mutationFn: (held: boolean) => api.put<{ heldSince: string | null; waiting: number; allowed: number }>("/api/admin/under-13", { held }),
+    onSuccess: (s) => qc.setQueryData(["admin-under-13"], s),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  if (!q.data) return null;
+  const { heldSince, waiting, allowed } = q.data;
+  return (
+    <Card className="mb-5 flex flex-wrap items-center gap-4 p-5" data-testid="under-13">
+      <div className="min-w-[240px] flex-1 text-[16px] text-pine/80">
+        <h2 className="font-display text-[19px] text-pine">Students under 13, in teachers' own classrooms</h2>
+        <p className="mt-1">
+          {heldSince ? `On hold since ${new Date(heldSince).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. They can try notebooks, nothing is saved, and no parent is asked.`
+            : "They join once a parent says yes by email. Hold them, and they can only try notebooks, with nothing saved."}
+        </p>
+        <p className="mt-1">{waiting} waiting, {allowed} with a parent's yes.{allowed > 0 && " A hold changes nothing for those with a yes."}</p>
+      </div>
+      <Button disabled={change.isPending} onClick={() => change.mutate(!heldSince)}>{heldSince ? "Let parents be asked" : "Hold students under 13"}</Button>
+    </Card>
+  );
+}
+
 function RecentlyDeleted() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-trash"], queryFn: () => api.get<{ items: TrashItem[] }>("/api/admin/trash") });
@@ -1365,6 +1391,8 @@ export default function Admin() {
           </button>
         ))}
       </div>
+
+      {tab === "users" && <Under13 />}
 
       {tab === "trash" ? (
         <RecentlyDeleted />

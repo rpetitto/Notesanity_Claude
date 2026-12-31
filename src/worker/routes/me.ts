@@ -3,7 +3,7 @@ import { app, currentScope, db } from "../platform";
 import { giveGuideOnce } from "./templates";
 import { billingConfigured } from "../platform/billing";
 import { BETA_FREE, PLANS } from "../../shared/plans.mjs";
-import { checkSchoolDomains, currentUser, endAccessStatements, handler, now, requireUser, HttpError, activeImpersonation, orgForDomain, uid } from "../lib/session";
+import { ageGate, isUnder13, checkSchoolDomains, currentUser, endAccessStatements, handler, now, requireUser, HttpError, activeImpersonation, orgForDomain, uid } from "../lib/session";
 import { linkGuardian, requireCode } from "../lib/family";
 import { baseDomain, baseOrigin, districtOrigin, slugFromHost } from "../lib/subdomain";
 import { widenSessionCookie } from "./auth";
@@ -75,12 +75,12 @@ app.get("/api/me", handler(async (c) => {
   return c.json({
     user: {
       id: user.id, email: user.email, name: user.name, picture: user.picture,
-      role: user.role, requestedRole: user.requested_role ?? "", isAdmin: !!user.is_admin, isSuperadmin: !!user.is_superadmin,
+      role: user.role, requestedRole: user.requested_role ?? "", ageGate: ageGate(user), under13: isUnder13(user), isAdmin: !!user.is_admin, isSuperadmin: !!user.is_superadmin,
       toursSeen: (tours.results ?? []).map((r) => r.tour),
       // A teacher can be a parent too; this is what puts "My children" in their menu.
       childCount: (kidsRes.results?.[0] as { n: number } | undefined)?.n ?? 0,
     },
-    org: org ? { name: org.name, primaryDomain: org.primary_domain, subdomain: org.subdomain || null } : null,
+    org: org ? { name: org.name, primaryDomain: org.primary_domain, subdomain: org.subdomain || null, solo: !!org.solo } : null,
     home: homeFor(c, user, org),
     impersonating,
     plan: {

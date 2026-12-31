@@ -19,22 +19,8 @@ const COPY: Record<string, { heading: string; button: string }> = {
   reset: { heading: "Set a new password", button: "Continue" },
 };
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-function fields(question: Question | null): string {
-  if (question === "adult") {
-    return `<label class="tick"><input type="checkbox" name="adult" value="1" required>
+const ADULT = `<label class="tick"><input type="checkbox" name="adult" value="1" required>
       <span>I'm 18 or older, and I teach or work with students.</span></label>`;
-  }
-  if (question === "birth") {
-    const year = new Date().getUTCFullYear();
-    return `<fieldset><legend>When were you born?</legend><div class="two">
-      <label>Month<select name="birthMonth" required><option value="">Choose</option>${MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("")}</select></label>
-      <label>Year<select name="birthYear" required><option value="">Choose</option>${Array.from({ length: 100 }, (_, i) => `<option>${year - i}</option>`).join("")}</select></label>
-      </div><p class="quiet">We check this once and don't keep it.</p></fieldset>`;
-  }
-  return "";
-}
 
 export function confirmPage(o: { token: string; email: string; purpose: string; question: Question | null; problem?: string }): string {
   const copy = COPY[o.purpose] ?? COPY.magic;
@@ -55,12 +41,6 @@ main{width:100%;max-width:440px;background:#fff;border:3px solid #20302C;border-
 h1{margin:0 0 8px;font:700 26px/1.2 'Space Grotesk',system-ui,sans-serif}
 p{margin:0 0 18px}
 b{overflow-wrap:anywhere}
-.quiet{margin:10px 0 0;font-size:16px;color:#4a5a55}
-fieldset{margin:0 0 20px;padding:0;border:0}
-legend{padding:0}
-legend,.two label{font-weight:700}
-.two{display:grid;grid-template-columns:3fr 2fr;gap:12px;margin-top:8px}
-select{display:block;width:100%;min-height:48px;margin-top:4px;padding:0 10px;border:3px solid #20302C;border-radius:12px;background:#fff;color:inherit;font:inherit}
 .tick{display:flex;gap:12px;align-items:flex-start;margin:0 0 20px;padding:12px;border-radius:14px;background:#F4EFE6}
 .tick input{flex:none;width:24px;height:24px;margin:1px 0 0;accent-color:#20302C}
 button{width:100%;min-height:52px;border:3px solid #20302C;border-radius:999px;background:#7FD1AE;color:#20302C;font:700 18px 'Space Grotesk',system-ui,sans-serif;box-shadow:4px 4px 0 0 #20302C;cursor:pointer}
@@ -76,7 +56,7 @@ ${o.problem ? `<p class="problem" role="alert">${esc(o.problem)}</p>` : ""}
 <p>You're signing in as <b>${esc(o.email)}</b>.</p>
 <form method="post" action="/api/auth/magic/callback">
 <input type="hidden" name="token" value="${esc(o.token)}">
-${fields(o.question)}
+${o.question === "adult" ? ADULT : ""}
 <button type="submit">${copy.button}</button>
 </form>
 </main>

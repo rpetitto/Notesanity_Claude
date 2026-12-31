@@ -21,7 +21,7 @@ import { api } from "../lib/api";
 import { signOutHref, useDistrict } from "../lib/session";
 import { hasGoogleClientId, mountGoogleButton, requestGoogleIdToken } from "../lib/google";
 import { Logo } from "../components/Shell";
-import { Button, Input, Label, Modal, Select } from "../components/ui";
+import { Button, Input, Label } from "../components/ui";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { cn } from "../lib/utils";
 
@@ -94,8 +94,6 @@ export default function Landing({ error }: { error?: Error | null }) {
   const googleElsewhere = viaMain("/", door === "student" && classCode.trim() ? { classCode: classCode.trim() } : {});
 
   const [googleBusy, setGoogleBusy] = useState(false);
-  /** The Google sign-in waiting on a new student's month and year of birth. */
-  const [askBirth, setAskBirth] = useState<string | null>(null);
 
   /**
    * Google proves who you are; the session is still ours. The token goes
@@ -107,13 +105,12 @@ export default function Landing({ error }: { error?: Error | null }) {
    * overlaid on ours below) and the One Tap prompt (the fallback, for when
    * that button never mounted).
    */
-  const completeGoogle = async (credential: string, answers: { adult?: true; birthYear?: number; birthMonth?: number } = {}) => {
+  const completeGoogle = async (credential: string, answers: { adult?: true } = {}) => {
     setGoogleBusy(true);
     try {
-      const r = await api.post<{ ok: boolean; needs?: "adult" | "birth" }>("/api/auth/google", { credential, ...intentRef.current(), ...answers });
+      const r = await api.post<{ ok: boolean; needs?: "adult" }>("/api/auth/google", { credential, ...intentRef.current(), ...answers });
       if (r.needs) {
         setGoogleBusy(false);
-        if (r.needs === "birth") { setAskBirth(credential); return; }
         if (await confirmDialog(ADULT_QUESTION)) await completeGoogle(credential, { adult: true });
         return;
       }
@@ -193,12 +190,6 @@ export default function Landing({ error }: { error?: Error | null }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-oat">
-      {askBirth && (
-        <BirthQuestion
-          onClose={() => setAskBirth(null)}
-          onAnswer={(birthMonth, birthYear) => { const credential = askBirth; setAskBirth(null); void completeGoogle(credential, { birthMonth, birthYear }); }}
-        />
-      )}
       <SiteHeader home={onDistrictAddress && mainOrigin ? `${mainOrigin}/` : "/"} />
       <main id="main" className="flex-1 px-3 py-5 sm:px-5 sm:py-10">
         <div className="signin-sheet mx-auto max-w-[1100px]">
@@ -242,13 +233,6 @@ export default function Landing({ error }: { error?: Error | null }) {
           <div className="mb-5 rounded-[22px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] p-4 text-[#5c4611]" role="alert">
             <div className="font-display text-[17px]">This account is blocked</div>
             <p className="mt-1 text-[16px]">Your school has blocked it from signing in. If that's a mistake, ask your school's admin.</p>
-          </div>
-        )}
-
-        {linkProblem === "not_yet" && (
-          <div className="mb-5 rounded-[22px] border-[3px] border-[#8a6a1f] bg-[#f7e6bf] p-4 text-[#5c4611]" role="alert">
-            <div className="font-display text-[17px]">You can't use Notesanity on your own yet</div>
-            <p className="mt-1 text-[16px]">Ask your teacher about using it through your school.</p>
           </div>
         )}
 
@@ -545,42 +529,6 @@ export const ADULT_QUESTION = {
   body: "Notesanity classrooms are run by adults. Confirm that you're 18 or older, and that you teach or work with students.",
   confirmLabel: "Yes, that's me",
 };
-
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-/** Asked once of a new student joining a teacher with no school here. Says nothing about which answers work. */
-function BirthQuestion({ onClose, onAnswer }: { onClose: () => void; onAnswer: (month: number, year: number) => void }) {
-  const [month, setMonth] = useState("");
-  const [year, setYear] = useState("");
-  const thisYear = new Date().getFullYear();
-  return (
-    <Modal onClose={onClose} title="When were you born?">
-      <form onSubmit={(e) => { e.preventDefault(); if (month && year) onAnswer(Number(month), Number(year)); }}>
-        <div className="grid grid-cols-[3fr_2fr] gap-3">
-          <div>
-            <Label htmlFor="birth-month">Month</Label>
-            <Select id="birth-month" className="mt-1.5" required value={month} onChange={(e) => setMonth(e.target.value)}>
-              <option value="">Choose</option>
-              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="birth-year">Year</Label>
-            <Select id="birth-year" className="mt-1.5" required value={year} onChange={(e) => setYear(e.target.value)}>
-              <option value="">Choose</option>
-              {Array.from({ length: 100 }, (_, i) => <option key={i}>{thisYear - i}</option>)}
-            </Select>
-          </div>
-        </div>
-        <p className="mt-2 text-[16px] text-pine/75">We check this once and don't keep it.</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!month || !year}>Continue</Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
 
 const NAV = [
   { href: "/help", label: "Help" },

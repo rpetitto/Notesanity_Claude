@@ -39,6 +39,11 @@ export interface AppUser {
   last_seen_at?: string | null;
   /** Platform owner — sees and edits across every school. */
   is_superadmin?: number;
+  /** When a student said they're 13 or over, or a parent agreed; and when one said they're younger. See lib/parents.ts. */
+  age_ok_at?: string | null;
+  under_13_at?: string | null;
+  /** 1 in a teacher's own space, with no school behind it. Only on rows read by `userWithSchool` and the session lookup. */
+  org_solo?: number | null;
   /**
    * Set only while a superadmin is impersonating this account for support —
    * the superadmin's own user id. Present means the request is read-only
@@ -301,7 +306,7 @@ async function resolveUser(c: Context): Promise<AppUser | null> {
   // of whose real cookie is also sitting in the browser.
   const impersonation = await activeImpersonation(c);
   if (impersonation) {
-    const row = await db.prepare(`SELECT * FROM users WHERE id = ?`).bind(impersonation.targetUserId).first<AppUser>();
+    const row = await userWithSchool(impersonation.targetUserId);
     if (row) return { ...row, impersonated_by: impersonation.superadminId };
   }
 
@@ -400,9 +405,29 @@ async function resolveUser(c: Context): Promise<AppUser | null> {
  */
 const GUARDIAN_WRITE_PREFIXES = ["/api/family/", "/api/auth/", "/api/me/"];
 
+/** A user and whether their space is a teacher's own (`org_solo`), which `ageGate` needs. */
+export const userWithSchool = (id: string) =>
+  db.prepare(`SELECT u.*, o.solo AS org_solo FROM users u LEFT JOIN orgs o ON o.id = u.org_id WHERE u.id = ?`).bind(id).first<AppUser>();
+
+/**
+ * What stands between a student and their classes, if anything: the question
+ * about when they were born, or a parent who hasn't answered yet (see
+ * `lib/parents.ts`). Only in a teacher's own space. A school speaks for its
+ * own students, so they're never asked. Needs a row with `org_solo`.
+ */
+export function ageGate(user: AppUser): "ask" | "waiting" | null {
+  if (user.role !== "student" || !user.org_solo || user.age_ok_at) return null;
+  return user.under_13_at ? "waiting" : "ask";
+}
+/** Under 13 with a parent's yes, or waiting for one: no recordings, no Google picture, nothing sent to Classroom. */
+export const isUnder13 = (user: { role: string; under_13_at?: string | null }) => user.role === "student" && !!user.under_13_at;
+
 export async function requireUser(c: Context): Promise<AppUser> {
   const user = await currentUser(c);
   if (!user) throw new HttpError(401, "Not signed in");
+  const gate = ageGate(user);
+  if (gate === "ask") throw new HttpError(403, "There's a question to answer first. Reload the page.");
+  if (gate === "waiting") throw new HttpError(403, "A parent has to say yes first. Reload the page.");
   if (user.role === "guardian" && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
     const path = new URL(c.req.url).pathname;
     if (!GUARDIAN_WRITE_PREFIXES.some((p) => path.startsWith(p))) {

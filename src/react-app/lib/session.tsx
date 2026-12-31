@@ -26,7 +26,7 @@ export interface Plan {
 
 interface MeResponse {
   user: Me | null;
-  org: { name: string; primaryDomain: string; subdomain: string | null } | null;
+  org: { name: string; primaryDomain: string; subdomain: string | null; solo: boolean } | null;
   /** The origin this person should be on (their school's address or the main one); null to stay put. */
   home: string | null;
   impersonating: Impersonating | null;
