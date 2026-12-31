@@ -24,7 +24,7 @@ import { guideMasterId } from "./templates";
 import { PLANS, type PlanKey } from "../../shared/plans.mjs";
 import { PUBLIC_MAIL_DOMAINS, checkSchoolDomains } from "../lib/session";
 import { assignSubdomain, subdomainProblem } from "../lib/subdomain";
-import { TRASH_DAYS, purgeExpired, restore, trashNotebook, trashOrg, trashUser } from "../lib/trash";
+import { TRASH_DAYS, purgeExpired, purgeOldRecords, restore, trashNotebook, trashOrg, trashUser } from "../lib/trash";
 
 export async function requireSuperadmin(c: any) {
   const user = await requireUser(c);
@@ -489,7 +489,8 @@ app.get("/api/admin/trash", handler(async (c) => {
 /** Erase whatever has passed its 30 days now, rather than waiting for the hourly run. */
 app.post("/api/admin/trash/purge-due", handler(async (c) => {
   await requireSuperadmin(c);
-  return c.json({ purged: await purgeExpired(100) });
+  const purged = await purgeExpired(100);
+  return c.json({ purged, records: await purgeOldRecords() });
 }));
 
 app.post("/api/admin/trash/:id/restore", handler(async (c) => {

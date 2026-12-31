@@ -85,8 +85,9 @@ app.get("/api/status", handler(async (c) => {
       const stuck = await db
         .prepare(
           `SELECT COUNT(*) AS n FROM mail_queue
-            WHERE status = 'pending' AND created_at < datetime('now', '-15 minutes')`,
+            WHERE status = 'pending' AND created_at < ?`,
         )
+        .bind(new Date(Date.now() - 15 * 60_000).toISOString())
         .first<{ n: number }>();
       if ((stuck?.n ?? 0) > 0) throw new Error("Mail is queued but not being sent");
     }),

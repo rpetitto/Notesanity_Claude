@@ -1,3 +1,4 @@
+import { askAdmins, teacherWaits, tellConfirmed } from "../lib/newcomer";
 import { app, currentScope, db } from "../platform";
 import { giveGuideOnce } from "./templates";
 import { billingConfigured } from "../platform/billing";
@@ -144,7 +145,7 @@ app.delete("/api/me/tours", handler(async (c) => {
  */
 app.post("/api/me/role", handler(async (c) => {
   const user = await requireUser(c);
-  const { role, familyCode } = await c.req.json<{ role: string; familyCode?: string }>();
+  const { role, familyCode, adult } = await c.req.json<{ role: string; familyCode?: string; adult?: boolean }>();
   if (user.role !== "pending") throw new HttpError(400, "Role is already set");
   const domain = user.email.split("@")[1]?.toLowerCase() ?? "";
   const schoolAddress = (await orgForDomain(domain))?.id === user.org_id;
@@ -155,9 +156,18 @@ app.post("/api/me/role", handler(async (c) => {
     return c.json({ ok: true, role: "student" });
   }
   if (role === "teacher") {
-    // On the school's own address, trusted, as at sign-in. Anywhere else, the
-    // account moves into a space of its own rather than staying in a school it
-    // only landed in by accident of its domain.
+    // On the school's own address, as at sign-in: an admin confirms where the
+    // domain is shared with students. Anywhere else, the account moves into a
+    // space of its own rather than staying in a school it only landed in by
+    // accident of its domain.
+    if (schoolAddress && (await teacherWaits(user.org_id, user.email))) {
+      if (user.requested_role !== "teacher") {
+        await db.prepare(`UPDATE users SET requested_role = 'teacher' WHERE id = ?`).bind(user.id).run();
+        await askAdmins(user.org_id, user);
+      }
+      return c.json({ ok: true, role: "pending" });
+    }
+    if (!schoolAddress && adult !== true) return c.json({ ok: false, needs: "adult" });
     if (schoolAddress) {
       await db.prepare(`UPDATE users SET role = 'teacher', requested_role = '' WHERE id = ?`).bind(user.id).run();
     } else {
@@ -328,6 +338,7 @@ app.patch("/api/org/users/:id", handler(async (c) => {
   // A family account is linked to children, not given a school role.
   if (target.role === "guardian") throw new HttpError(400, "That's a family account — remove its links under Families instead.");
   await db.prepare(`UPDATE users SET role = ?, requested_role = '' WHERE id = ?`).bind(role, target.id).run();
+  if (role === "teacher" && target.role === "pending" && target.requested_role === "teacher") await tellConfirmed(user.org_id, target.email);
   return c.json({ ok: true });
 }));
 

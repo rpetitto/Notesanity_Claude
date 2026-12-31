@@ -5,6 +5,7 @@
 // Chromium is told that notesanity.test and every *.notesanity.test are this
 // machine, so cookies, redirects and the sign-in page behave as they will on
 // the real domain.
+import { openLink } from "./open-link.mjs";
 import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -51,7 +52,7 @@ const TEACHER = "teacher@woodward.edu";
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ email: TEACHER, password: PASSWORD, name: "Ms Teacher", door: "teacher" }),
   }).then((r) => r.json());
-  await fetch(r.devLink, { redirect: "manual" });
+  await openLink(r.devLink);
 }
 const d = await hfetch(`${B}/api/district`, { headers: { host: `woodward.notesanity.test:${port}` } }).then((r) => r.json());
 sql(`UPDATE orgs SET name = 'Woodward Academy' WHERE subdomain = 'woodward'`);

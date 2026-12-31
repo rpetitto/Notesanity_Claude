@@ -38,6 +38,19 @@ const release = (date, summary, items) => `
 
 const RELEASES = [
   [
+    "December 31, 2026",
+    "Safer sign-in, and less kept about everyone.",
+    [
+      ["fixed", "<b>Emailed sign-in links work at schools that scan their mail.</b> Some school mail systems open every link to check it, which used up the sign-in before you got to it and left you with <b>That link has expired</b>. The link now opens a page with one button, and only pressing it signs you in."],
+      ["better", "<b>Schools confirm new teachers when staff and students share an email domain.</b> A new account that picks <b>Teacher</b> waits until an admin says yes under <b>People</b>. We email the admins when someone is waiting, and the teacher when they're in. Teachers already using Notesanity, or on your imported roster, aren't affected."],
+      ["better", "<b>Students joining a teacher's own classroom have to be 13 or older.</b> We ask when they were born, once, and don't keep the answer. Younger students use Notesanity through their school. A teacher opening their own classroom confirms they're 18 or older."],
+      ["better", "<b>Photos lose their hidden location.</b> Phones store where and when a picture was taken inside the file. We now remove that from every picture as it's uploaded, before it's saved."],
+      ["better", "<b>Erased means erased.</b> When a deleted account's 30 days are up, the name and email address now go from our own records too, along with their saved pages and any email records. Old email records and contact messages are cleared on a schedule, listed in the <a href=\"/privacy#retention\">privacy notice</a>."],
+      ["better", "<b>Our fonts come from us.</b> Pages used to load them from Google. Now opening a page doesn't tell Google anything."],
+      ["fixed", "<b>The contact form takes a second message the same day.</b> It was telling people to wait long after the minute it meant to."],
+    ],
+  ],
+  [
     "December 29, 2026",
     "More control over who is signed in, and where.",
     [

@@ -182,6 +182,49 @@ export async function restore(trashId: string) {
   await storage.deleteMany([snapshotKey(t.id)]);
 }
 
+/** What's left on the list once something is gone: that it existed, never whose it was. */
+const erasedLabel = (kind: string) => `Erased ${kind === "user" ? "account" : kind}`;
+
+/** What a person leaves outside their notebooks: saved pages and comments, mail to them, and their trail. */
+async function erasePerson(t: { target_id: string; label: string }, snap: Snapshot) {
+  const id = t.target_id;
+  const saved = await storage.listAll(`library/${id}/`);
+  await storage.deleteMany(saved.keys.map((o) => o.key));
+  // The saved copy knows the address; if it's gone, the label ends with it.
+  const row = snap.parts.find((p) => p.table === "users")?.rows[0] as { email?: string } | undefined;
+  const email = row?.email ?? t.label.split(" · ").pop() ?? "";
+  // Someone who signed up again with the same address is a new person here; their mail is theirs.
+  const back = await db.prepare(`SELECT 1 AS yes FROM users WHERE email = ?`).bind(email).first();
+  await db.batch([
+    db.prepare(`DELETE FROM library_pages WHERE owner_id = ?`).bind(id),
+    db.prepare(`DELETE FROM comment_bank WHERE owner_id = ?`).bind(id),
+    db.prepare(`DELETE FROM activity WHERE student_id = ?`).bind(id),
+    db.prepare(`DELETE FROM api_log WHERE user_id = ?`).bind(id),
+    ...(back ? [] : ["mail_log", "mail_queue"].map((table) => db.prepare(`DELETE FROM ${table} WHERE address = ?`).bind(email))),
+    ...(back ? [] : [db.prepare(`DELETE FROM auth_tokens WHERE email = ?`).bind(email)]),
+  ]);
+}
+
+const DAY = 86_400_000;
+
+/**
+ * Records kept to run the service, each for as long as the privacy page says
+ * and no longer. Keep the two in step.
+ */
+export async function purgeOldRecords() {
+  const before = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+  const res = await db.batch([
+    db.prepare(`DELETE FROM mail_queue WHERE status <> 'pending' AND created_at < ?`).bind(before(30)),
+    db.prepare(`DELETE FROM mail_log WHERE created_at < ?`).bind(before(90)),
+    db.prepare(`DELETE FROM api_log WHERE created_at < ?`).bind(before(90)),
+    db.prepare(`DELETE FROM contact_requests WHERE created_at < ?`).bind(before(365)),
+    // Erased before labels were cleared too.
+    ...["user", "notebook", "school"].map((kind) =>
+      db.prepare(`UPDATE trash SET label = ?, detail = '' WHERE kind = ? AND purged_at IS NOT NULL AND label <> ?`).bind(erasedLabel(kind), kind, erasedLabel(kind))),
+  ]);
+  return res.reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
+}
+
 /** Erase what's been in the trash for 30 days. Run by the cron job; each item is idempotent. */
 export async function purgeExpired(limit = 20) {
   const due = await db
@@ -214,8 +257,9 @@ export async function purgeExpired(limit = 20) {
         ]);
       }
     }
+    if (t.kind === "user") await erasePerson(t, snap);
     await storage.deleteMany([snapshotKey(t.id)]);
-    await db.prepare(`UPDATE trash SET purged_at = ? WHERE id = ?`).bind(now(), t.id).run();
+    await db.prepare(`UPDATE trash SET purged_at = ?, label = ?, detail = '' WHERE id = ?`).bind(now(), erasedLabel(t.kind), t.id).run();
   }
   return (due.results ?? []).length;
 }

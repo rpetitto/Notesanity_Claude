@@ -20,6 +20,8 @@ import { SUPERADMIN_EMAILS } from "../schema";
 import type { Context } from "hono";
 import { BlockedError, HttpError, PUBLIC_MAIL_DOMAINS, clearImpersonateCookie, endAccessStatements, handler, noOrgsYet, now, orgForDomain, roleForDomain, setLocalSessionResolver, throttle, uid } from "../lib/session";
 import { NO_CODE_MESSAGE, linkGuardian, lookupCode, requireCode } from "../lib/family";
+import { type Answers, type Question, TooYoungError, askAdmins, askedTooYoung, checkAnswer, forgetAddress, rememberTooYoung, teacherWaits } from "../lib/newcomer";
+import { confirmPage } from "../lib/confirm-page";
 import { joinClass } from "./classes";
 import { assignSubdomain, cookieDomain, cookieValues, setSiteCookie } from "../lib/subdomain";
 
@@ -217,7 +219,13 @@ async function resolveOrgFor(email: string): Promise<{ orgId: string; role: stri
  * family code, and is the only way an address the school doesn't own gets in.
  */
 export type Door = "teacher" | "student" | "family";
-export interface Intent { door?: Door; familyCode?: string; classCode?: string }
+export interface Intent {
+  door?: Door; familyCode?: string; classCode?: string;
+  /** Set only by our own code, never read from a request: the newcomer's question was answered. */
+  answered?: Question;
+  /** Set only by our own code: a district's sign-in said which role this is. */
+  vouched?: boolean;
+}
 
 export function readIntent(body: any): Intent {
   const door = ["teacher", "student", "family"].includes(body?.door) ? body.door as Door : undefined;
@@ -260,6 +268,40 @@ async function canCreate(email: string, intent: Intent): Promise<boolean> {
   if (intent.door === "teacher") return !resolved || resolved.role !== "student";
   if (resolved) return true;
   return intent.door === "student" && !!(await soloClassFor(intent.classCode));
+}
+
+/**
+ * What this person must answer before their account is made or first used, if
+ * anything. Only for people no school vouches for (see lib/newcomer.ts): a new
+ * teacher taking a space of their own, a student joining one, and a student a
+ * teacher added to one who has never signed in.
+ */
+export async function questionFor(email: string, intent: Intent): Promise<Question | null> {
+  const existing = await db
+    .prepare(`SELECT u.role, u.last_seen_at, o.solo FROM users u LEFT JOIN orgs o ON o.id = u.org_id WHERE u.email = ?`)
+    .bind(email)
+    .first<{ role: string; last_seen_at: string | null; solo: number | null }>();
+  if (existing) return existing.solo && existing.role === "student" && !existing.last_seen_at ? "birth" : null;
+  if (intent.door !== "teacher" && intent.door !== "student") return null;
+  if (await noOrgsYet()) return null;
+  if (await resolveOrgFor(email)) return null;
+  if (intent.door === "teacher") return "adult";
+  return (await soloClassFor(intent.classCode)) ? "birth" : null;
+}
+
+/** Ask, check, and note the answer on the intent. Returns the question still to be answered, or null to carry on. */
+async function askNewcomer(c: Context, email: string, intent: Intent, answers: Answers): Promise<Question | null> {
+  const question = await questionFor(email, intent);
+  if (!question) return null;
+  const verdict = question === "birth" && askedTooYoung(c) ? "young" : checkAnswer(question, answers);
+  if (verdict === "ask") return question;
+  if (verdict === "young") {
+    rememberTooYoung(c);
+    await forgetAddress(email);
+    throw new TooYoungError();
+  }
+  intent.answered = question;
+  return null;
 }
 
 /** A space of one's own, for a teacher whose school isn't here. It claims no domain. */
@@ -329,6 +371,7 @@ export async function findOrCreateUser(email: string, name?: string, intent: Int
   // one): a space of their own, on the Free plan like any teacher, that
   // nobody else lands in. This is the one-teacher sign-up.
   if (!resolved && intent.door === "teacher") {
+    if (intent.answered !== "adult") throw new HttpError(403, "Tell us you're an adult who teaches to open a classroom of your own.");
     const orgId = await soloSpaceFor(email, name);
     const id = uid();
     await db
@@ -346,6 +389,7 @@ export async function findOrCreateUser(email: string, name?: string, intent: Int
   if (!resolved && intent.door === "student") {
     const cls = await soloClassFor(intent.classCode);
     if (!cls) throw new HttpError(403, STUDENT_ADDRESS_MESSAGE);
+    if (intent.answered !== "birth") throw new HttpError(403, "Tell us when you were born to join this class.");
     const id = uid();
     await db
       .prepare(
@@ -365,15 +409,19 @@ export async function findOrCreateUser(email: string, name?: string, intent: Int
 
   // A school's address. Its domain decides where it can — staff-only or
   // student-only — and where it can't (a domain shared by staff and students,
-  // or the school's only one), the door does. A teacher is trusted on their
-  // school's own address; an admin can change anyone's role under People.
+  // or the school's only one), the door does — for a student. A new teacher there
+  // waits for an admin, because a student on the same domain could say
+  // "teacher" just as easily; a district's own sign-in saying so is enough.
   let role = resolved.role;
-  const requested = "";
+  let requested = "";
   if (role === "student" && intent.door === "teacher") {
     throw new HttpError(403, "Addresses on that domain are student accounts at your school. If you teach there, ask your school's admin.");
   }
   if (role === "pending" && intent.door === "student") role = "student";
-  if (role === "pending" && intent.door === "teacher") role = "teacher";
+  if (role === "pending" && intent.door === "teacher") {
+    if (!intent.vouched && (await teacherWaits(resolved.orgId, email))) requested = "teacher";
+    else role = "teacher";
+  }
 
   const id = uid();
   await db
@@ -386,6 +434,7 @@ export async function findOrCreateUser(email: string, name?: string, intent: Int
       resolved.isAdmin, SUPERADMIN_EMAILS.includes(email) ? 1 : 0, now(), now(),
     )
     .run();
+  if (requested) await askAdmins(resolved.orgId, { name: name?.trim() || email, email });
   return await db.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<any>();
 }
 
@@ -631,16 +680,55 @@ app.post("/api/auth/magic/request", handler(async (c) => {
   return c.json({ ok: true, ...(devLink ? { devLink } : {}) });
 }));
 
+/** The link behind a token, while it can still be used. */
+async function liveToken(token: string) {
+  const row = await db.prepare(`SELECT * FROM auth_tokens WHERE token_hash = ?`).bind(await sha256(token)).first<any>();
+  if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) return null;
+  let intent: Intent = {};
+  try { intent = row.intent ? readIntent(JSON.parse(row.intent)) : {}; } catch { /* an old token: no door */ }
+  return { row, intent };
+}
+
+/** A page made for one person, holding a live token: kept nowhere, framed nowhere, and running no script. */
+function sendConfirmPage(c: Context, page: Parameters<typeof confirmPage>[0], status: 200 | 400 = 200) {
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "same-origin");
+  c.header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  return c.html(confirmPage(page), status);
+}
+
+/**
+ * Opening an emailed link. This only shows a button and changes nothing, so a
+ * mail scanner that opens every link (or a preview that asks for its headers)
+ * can't use one up. The button's POST, below, is what signs someone in.
+ */
 app.get("/api/auth/magic/callback", handler(async (c) => {
   const token = c.req.query("token") ?? "";
-  const row = await db
-    .prepare(`SELECT * FROM auth_tokens WHERE token_hash = ?`)
-    .bind(await sha256(token))
-    .first<any>();
+  const live = await liveToken(token);
+  if (!live) return c.redirect("/?auth_error=link_expired", 302);
+  const { row, intent } = live;
+  return sendConfirmPage(c, { token, email: row.email, purpose: row.purpose, question: await questionFor(row.email, intent) });
+}));
 
-  const expired = !row || row.used_at || new Date(row.expires_at).getTime() < Date.now();
-  if (expired) {
-    return c.redirect("/?auth_error=link_expired", 302);
+app.post("/api/auth/magic/callback", handler(async (c) => {
+  const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+  const token = String(form.token ?? c.req.query("token") ?? "");
+  const live = await liveToken(token);
+  if (!live) return c.redirect("/?auth_error=link_expired", 303);
+  const { row, intent } = live;
+
+  // Before the link is used up, so a missed box can be filled in and sent again.
+  try {
+    const question = await askNewcomer(c, row.email, intent, form);
+    if (question) {
+      return sendConfirmPage(c, {
+        token, email: row.email, purpose: row.purpose, question,
+        problem: question === "birth" ? "Choose the month and year you were born." : "Tick the box to carry on.",
+      }, 400);
+    }
+  } catch (e) {
+    if (e instanceof TooYoungError) return c.redirect("/?auth_error=not_yet", 303);
+    throw e;
   }
 
   // Claimed in one statement, so two clicks at once can't both get in. The
@@ -649,11 +737,9 @@ app.get("/api/auth/magic/callback", handler(async (c) => {
     .prepare(`UPDATE auth_tokens SET used_at = ?, pending_password = NULL WHERE id = ? AND used_at IS NULL`)
     .bind(now(), row.id)
     .run();
-  if (!(claimed.meta?.changes ?? 0)) return c.redirect("/?auth_error=link_expired", 302);
+  if (!(claimed.meta?.changes ?? 0)) return c.redirect("/?auth_error=link_expired", 303);
 
   let user;
-  let intent: Intent = {};
-  try { intent = row.intent ? readIntent(JSON.parse(row.intent)) : {}; } catch { /* an old token: no door */ }
   let pending: { hash: string; salt: string; iterations: number; name?: string } | null = null;
   try { pending = row.purpose === "verify" && row.pending_password ? JSON.parse(row.pending_password) : null; } catch { pending = null; }
   try {
@@ -661,7 +747,7 @@ app.get("/api/auth/magic/callback", handler(async (c) => {
     await claimCode(user, intent);
     await joinWithCode(user, intent);
   } catch (e) {
-    return c.redirect(`/?auth_error=${e instanceof BlockedError ? "blocked" : "not_allowed"}`, 302);
+    return c.redirect(`/?auth_error=${e instanceof BlockedError ? "blocked" : "not_allowed"}`, 303);
   }
   // Signing up: the address is proven now, so the password chosen with it is
   // kept — unless the account already has one, which a sign-up never replaces.
@@ -675,7 +761,7 @@ app.get("/api/auth/magic/callback", handler(async (c) => {
   await startSession(c, user.id, { reset: row.purpose === "reset" });
 
   // A reset link lands on the page where a new password can be chosen.
-  return c.redirect(row.purpose === "reset" ? "/settings?reset=1" : "/", 302);
+  return c.redirect(row.purpose === "reset" ? "/settings?reset=1" : "/", 303);
 }));
 
 // ---------------------------------------------------------------- session
@@ -829,13 +915,17 @@ app.post("/api/auth/google", handler(async (c) => {
   const clientId = (c.env as Record<string, string | undefined>)?.GOOGLE_CLIENT_ID ?? "";
   if (!clientId) throw new HttpError(503, "Google sign-in isn't configured for this deployment.");
 
-  const body = await c.req.json<{ credential?: string }>();
+  const body = await c.req.json<{ credential?: string } & Answers>();
   const { credential } = body;
   const intent = readIntent(body);
   if (!credential) throw new HttpError(400, "No Google credential was sent.");
 
   const claims = await verifyGoogleIdToken(credential, clientId);
   const address = normalize(claims.email!);
+
+  // The browser asks, then sends the same credential back with the answer.
+  const needs = await askNewcomer(c, address, intent, body);
+  if (needs) return c.json({ ok: false, needs });
 
   // Throws 403 with the domain message when the address belongs to no school,
   // which is the same answer the other sign-in routes give.

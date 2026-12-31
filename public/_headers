@@ -7,6 +7,11 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Fonts: the version is in the path, so a file never changes either. fonts.css
+# itself is left to revalidate, because its name stays the same.
+/fonts/v1/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # The same security set the Worker adds to everything it answers (entry.ts,
 # SECURITY_HEADERS) — marketing pages and the app shell are served from here
 # without reaching it. Keep the two lists in step.

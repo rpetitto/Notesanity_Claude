@@ -13,15 +13,15 @@ const PW = "correct-horse-battery";
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const device = async (opts = {}) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, ...opts });
-  const req = async (method, path, data) => {
-    const r = await ctx.request.fetch(B + path, { method, data, maxRedirects: 0 });
+  const req = async (method, path, data, form) => {
+    const r = await ctx.request.fetch(B + path, { method, data, form, maxRedirects: 0 });
     let body; try { body = await r.json(); } catch { body = null; }
     return { status: r.status(), body, location: r.headers().location };
   };
   return {
     ctx, req,
     who: async () => (await req("GET", "/api/me")).body?.user?.email ?? null,
-    open: (link) => req("GET", link.replace(B, "")),
+    open: (link) => req("POST", link.replace(B, ""), undefined, { adult: "1" }),
     login: (email, password = PW) => req("POST", "/api/auth/password/login", { email, password }),
   };
 };

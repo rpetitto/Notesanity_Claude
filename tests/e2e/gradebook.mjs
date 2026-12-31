@@ -1,6 +1,7 @@
 // The teacher gradebook: names down, assignments across, scores in between.
 //   npx wrangler dev --port 8799 --persist-to <fresh dir> --var AUTH_DEV_LINKS:1
 //   node tests/e2e/gradebook.mjs http://localhost:8799 tests/e2e/fixtures/two-pages.pdf <screenshot dir>
+import { openLink } from "./open-link.mjs";
 import { chromium } from "playwright";
 import { readFileSync, mkdirSync } from "node:fs";
 
@@ -19,7 +20,7 @@ function session() {
     if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${t}`);
     const j = t ? JSON.parse(t) : {};
     if (p === "/api/auth/password/register") {
-      const fr = await fetch(j.devLink, { redirect: "manual", headers: { cookie } });
+      const fr = await openLink(j.devLink, cookie);
       const sc2 = fr.headers.get("set-cookie");
       if (sc2) cookie = sc2.split(";")[0];
     }

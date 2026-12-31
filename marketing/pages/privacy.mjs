@@ -15,7 +15,7 @@ import { layout } from "../layout.mjs";
  * processing agreement is offered as standard.
  */
 
-const UPDATED = "December 28, 2026";
+const UPDATED = "December 31, 2026";
 
 export default () =>
   layout({
@@ -90,7 +90,7 @@ export default () =>
         <tr><th>What</th><th>Why</th></tr>
         <tr><td>Handwriting and drawing</td><td>The work itself — stored as the strokes that were drawn</td></tr>
         <tr><td>Typed answers, checkboxes, dropdowns</td><td>The work itself</td></tr>
-        <tr><td>Images and audio a student uploads</td><td>Answers given as a photo or a recording</td></tr>
+        <tr><td>Images and audio a student uploads</td><td>Answers given as a photo or a recording. The place, time and camera details a phone hides in a photo are removed before we store it.</td></tr>
         <tr><td>Documents a teacher uploads</td><td>The notebooks they build lessons from</td></tr>
         <tr><td>Grades, feedback and grading</td><td>Assessment, visible to the student, their teachers, and any family the school has linked to them once returned</td></tr>
         <tr><td>Edit history</td><td>Who changed what and when, so a teacher can see how work progressed</td></tr>
@@ -102,6 +102,7 @@ export default () =>
         <tr><td>Sign-in sessions</td><td>A random identifier in a cookie. It contains no personal data.</td></tr>
         <tr><td>Failed requests</td><td>Method, path, status and account, kept only for the most recent 500 failures, to diagnose faults. Successful requests are not logged.</td></tr>
         <tr><td>Email delivery records</td><td>Address, type and outcome, so we can tell you whether a sign-in link was actually sent</td></tr>
+        <tr><td>Messages sent through our contact form</td><td>What you enter there, so we can answer you</td></tr>
       </table>
 
       <h3>Passwords and sign-in tokens</h3>
@@ -159,6 +160,13 @@ export default () =>
         service is used solely for a school's educational purpose and the information is used for no
         commercial purpose.
       </p>
+      <p>
+        A teacher whose school doesn't use Notesanity can open a classroom of their own. No school is
+        there to give consent, so <b>children under 13 can't join one</b>. We ask each new student there
+        for the month and year they were born, once, before their account is first used. We check the
+        answer and don't store it. If someone can't join, we delete the email address they gave us; if
+        their teacher had added that address to the class, it stays until the teacher removes it or asks us to.
+      </p>
       <p>To make that reliance honest, we hold ourselves to the following:</p>
       <ul>
         <li>We collect no more from a child than the app needs to work.</li>
@@ -181,7 +189,7 @@ export default () =>
         <tr><td>Cloudflare</td><td>Hosting, database, file storage, sending our email, and telling people from spam bots on our contact form</td>
             <td>All data, as our infrastructure provider</td></tr>
         <tr><td>Google</td><td>Optional "Sign in with Google"</td>
-            <td>That an account signed in. Only if that method is used.</td></tr>
+            <td>That an account signed in, if that method is used. The sign-in page loads Google's button, so Google also sees that a browser opened that page.</td></tr>
         <tr><td>Clever, ClassLink</td><td>Optional district sign-in, when a school links one</td>
             <td>That an account signed in. We receive the name, email address and district ID they hold, and nothing else from them.</td></tr>
         <tr><td>Anthropic</td><td>Designing worksheet pages with AI, when a teacher asks for one</td>
@@ -213,15 +221,17 @@ export default () =>
         <tr><td>Deleted accounts, notebooks and schools</td><td>30 days, restorable on the school's request, then permanently erased</td></tr>
         <tr><td>Sign-in sessions</td><td>30 days, or sooner if you sign out everywhere, change your password or are blocked by your school</td></tr>
         <tr><td>Sign-in links</td><td>20 minutes, and single use; canceled sooner by any of the same</td></tr>
-        <tr><td>Failure logs</td><td>The most recent 500 entries only</td></tr>
-        <tr><td>Email delivery records</td><td>The most recent 500 entries only</td></tr>
+        <tr><td>Failure logs</td><td>The most recent 500 entries, and no longer than 90 days</td></tr>
+        <tr><td>Email delivery records</td><td>The most recent 500 entries, and no longer than 90 days</td></tr>
+        <tr><td>Invitations and notices we've emailed</td><td>30 days</td></tr>
+        <tr><td>Messages sent through our contact form</td><td>One year</td></tr>
       </table>
       <p>
         When a school asks us to delete its data, we remove it from our live systems within 30 days.
         Something we delete is held apart for those 30 days — out of the app, reachable by no one
         else — so a mistaken deletion can be undone at the school's request; at the end of the 30
-        days it is erased for good, including its files. Only a record that it existed and who deleted
-        it remains. Backups age out on their own cycle and are never restored to bring deleted data back.
+        days it is erased for good, including its files. The record that remains says an account,
+        notebook or school was erased, when, and who deleted it, but not whose or which it was. Backups age out on their own cycle and are never restored to bring deleted data back.
       </p>
 
       <h2 id="security">8. How it is protected</h2>

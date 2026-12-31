@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import Shell from "../components/Shell";
 import { Button, Input, Label } from "../components/ui";
 import { api } from "../lib/api";
+import { ADULT_QUESTION } from "./Landing";
+import { confirmDialog } from "../components/ConfirmDialog";
 import { signOutHref, useSession } from "../lib/session";
 
 type Choice = "teacher" | "student" | "guardian";
@@ -27,8 +29,14 @@ export default function RolePicker() {
   const [code, setCode] = useState("");
 
   const mutation = useMutation({
-    mutationFn: (role: Choice) => api.post<{ ok: true; role: string }>("/api/me/role", { role, familyCode: code }),
+    mutationFn: async (role: Choice) => {
+      type Result = { ok: boolean; role?: string; needs?: "adult" };
+      const res = await api.post<Result>("/api/me/role", { role, familyCode: code });
+      if (!res.needs) return res;
+      return (await confirmDialog(ADULT_QUESTION)) ? api.post<Result>("/api/me/role", { role, adult: true }) : null;
+    },
     onSuccess: async (res) => {
+      if (!res) return;
       await qc.invalidateQueries({ queryKey: ["me"] });
       navigate(res.role === "student" ? "/work" : res.role === "guardian" ? "/family" : "/");
     },
@@ -45,7 +53,7 @@ export default function RolePicker() {
           <h1 className="mt-4 text-2xl text-pine">Waiting for your school to confirm</h1>
           <p className="measure mx-auto mt-2 text-pine/75">
             Your school uses one email domain for staff and students, so an admin confirms each new teacher account.
-            They'll see your request on the Admin page. Once they have, sign in again and your classes are ready to build.
+            We've emailed them. We'll email you too once they've said yes, and your classes will be ready to build.
           </p>
           <a href={signOutHref} className="mt-6 inline-block font-display text-[16px] underline">Sign out</a>
         </div>

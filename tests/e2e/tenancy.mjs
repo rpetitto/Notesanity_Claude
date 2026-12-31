@@ -16,6 +16,8 @@
  * Plain fetch, no browser. Exits non-zero when anything gets through.
  */
 
+import { openLink } from "./open-link.mjs";
+
 const B = process.argv[2] || "http://localhost:8799";
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -41,7 +43,7 @@ function session(label) {
   };
   /** Open a sign-in link as this browser would: the cookie it sets becomes ours. */
   const follow = async (link) => {
-    const r = await fetch(link, { redirect: "manual", headers: { cookie } });
+    const r = await openLink(link, cookie);
     const sc = r.headers.get("set-cookie");
     if (sc && /notesanity_session=/.test(sc)) cookie = sc.match(/notesanity_session=[^;]*/)[0];
     return r;

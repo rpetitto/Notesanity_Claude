@@ -1,3 +1,4 @@
+import { withoutPhotoDetails } from "../lib/photo";
 import { app, db, storage } from "../platform";
 import { fileHeaders, handler, now, uid, requireUser, HttpError, param} from "../lib/session";
 import { childrenInClass } from "../lib/family";
@@ -553,7 +554,8 @@ app.post("/api/notebooks/:id/responses/:fieldId", handler(async (c) => {
   if (file.size > MAX_RESPONSE_BYTES) throw new HttpError(413, "Uploads are limited to 10MB");
 
   const key = `notebooks/${nb.id}/responses/${instance.id}/${fieldId}-${uid()}`;
-  await storage.put(key, await file.arrayBuffer(), { contentType: file.type });
+  const bytes = await file.arrayBuffer();
+  await storage.put(key, field.type === "image" ? withoutPhotoDetails(bytes) : bytes, { contentType: file.type });
 
   const existing = await db
     .prepare(`SELECT id FROM field_values WHERE instance_id = ? AND field_id = ?`)

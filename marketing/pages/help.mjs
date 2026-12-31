@@ -86,8 +86,9 @@ const BODY = () => `
         "How do I sign in?",
         `Three ways: <b>Continue with Google</b> using your school account, a
          <b>sign-in link</b> emailed to you, or an email and password. They all reach the same
-         account — the address is what identifies you, not the method. Setting up a password
-         sends a link to confirm the address first; your password works once you've opened it.
+         account — the address is what identifies you, not the method. An emailed link opens a page
+         with one button; press it and you're in. Setting up a password sends a link to confirm the
+         address first; your password works once you've pressed the button there.
          Forgot it? <b>Forgotten it?</b> on the sign-in page emails a link, and the page it opens lets you choose a
          new one, which signs you out everywhere else. You can add or change a password any time
          in <b>Settings</b>.`,
@@ -129,8 +130,9 @@ const BODY = () => `
       ],
       [
         "Who can create an account?",
-        `Any teacher. Sign-in asks who you are first — teacher, student, or parent or guardian. A
-         teacher whose school is on Notesanity uses their school address and joins it; any other
+        `Any teacher who is 18 or older. Sign-in asks who you are first — teacher, student, or parent or
+         guardian. A teacher whose school is on Notesanity uses their school address and joins it, and
+         an admin confirms them first if staff and students share an email domain. Any other
          teacher gets a classroom of their own on the Free plan. Students sign in with their
          school address, or with a class code from a teacher who has their own classroom. Parents
          and guardians use any address with a family code. Personal addresses like Gmail never
@@ -141,7 +143,16 @@ const BODY = () => `
         `Yes. Choose <b>Teacher</b> and sign in with any address, and you get a classroom of your own:
          the same app, on the Free plan, with Pro when you want it. Your students join with your
          class's code — they choose <b>Student</b>, enter it, and sign in with any address — or you
-         invite them by email. Nobody else lands in your classroom.`,
+         invite them by email. Students in a classroom of your own have to be 13 or older. Nobody
+         else lands in your classroom.`,
+      ],
+      [
+        "Can children under 13 use it?",
+        `Yes, through their school. US law asks for a parent's or school's consent before a child under
+         13 signs up, and a school on Notesanity gives it. In a classroom you've opened on your own
+         there's no school to do that, so we ask each new student when they were born and only let in
+         those who are 13 or older. We don't keep the answer. If you teach younger students,
+         <a href="/contact">ask us about setting up your school</a>.`,
       ],
     ])}
 
@@ -540,8 +551,16 @@ const BODY = () => `
          with email, name and role (teacher or student). You see what it would do — who's added, whose
          role changes, who's skipped and why — before anything changes. Someone on your roster keeps the
          role you gave them whichever button they pick at sign-in, which matters most when staff and
-         students share one email domain: without a roster, a person who picks Teacher on that domain
-         becomes a teacher. Addresses that belong to another school are never imported.`,
+         students share one email domain: teachers on your roster come straight in, and anyone else who
+         picks Teacher waits for you to confirm them. Addresses that belong to another school are never imported.`,
+      ],
+      [
+        "A teacher says they're waiting to be confirmed. What do I do?",
+        `Open the <b>Admin</b> page. They're at the top of <b>People</b>, marked <b>Asked to be a
+         teacher</b>; choose <b>Teacher</b> or <b>Student</b> beside their name. This only happens when
+         your staff and students share one email domain, because then the address can't show which
+         they are. We email your admins when someone is waiting, and the teacher once you've said yes.
+         If your staff have a domain of their own, set it under <b>My School</b> and they won't wait.`,
       ],
       [
         "Someone has left our school. How do I stop them signing in?",

@@ -152,10 +152,10 @@ async function accept(b: Record<string, unknown>, visitor: Visitor): Promise<voi
   const recent = await db
     .prepare(
       `SELECT id FROM contact_requests
-        WHERE email = ? AND created_at > datetime('now', ?)
+        WHERE email = ? AND created_at > ?
         LIMIT 1`,
     )
-    .bind(email, `-${COOLDOWN_SECONDS} seconds`)
+    .bind(email, new Date(Date.now() - COOLDOWN_SECONDS * 1000).toISOString())
     .first();
   if (recent) throw new ContactProblem("wait");
 

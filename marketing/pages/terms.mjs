@@ -12,7 +12,7 @@ import { layout } from "../layout.mjs";
  * jurisdiction.
  */
 
-const UPDATED = "September 8, 2026";
+const UPDATED = "December 31, 2026";
 
 export default () =>
   layout({
@@ -44,13 +44,16 @@ export default () =>
 
       <h2 id="accounts">2. Accounts</h2>
       <ul>
-        <li>Accounts are limited to email domains the school has approved. The first person to sign
-            in creates the school; after that, an administrator controls which domains are allowed.</li>
+        <li>At a school using Notesanity, accounts are for the email domains the school has approved,
+            and its administrators decide who is a teacher.</li>
+        <li>A teacher whose school isn't using Notesanity can open a classroom of their own. To do that
+            you must be 18 or older and teach or work with students.</li>
         <li>You are responsible for what happens under your account. Don't share your password or
             forward a sign-in link.</li>
-        <li>Children use Notesanity through their school. We rely on the school to have the
+        <li>Children under 13 use Notesanity only through their school. We rely on the school to have the
             authority to provide accounts to its students — see the
-            <a href="/privacy">privacy notice</a>.</li>
+            <a href="/privacy">privacy notice</a>. Students in a teacher's own classroom must be 13 or
+            older.</li>
         <li>We may suspend an account that is being used to harm someone, break the law, or attack
             the service. Where we can, we will tell the school first.</li>
       </ul>

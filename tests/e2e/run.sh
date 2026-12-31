@@ -18,7 +18,7 @@ mkdir -p "$SHOTS"
 cd "$ROOT"
 
 # District addresses are tested against a made-up base domain (subdomains suite).
-npx wrangler dev --port "$PORT" --persist-to "$STATE/db" --var AI_STANDIN:1 --var AUTH_DEV_LINKS:1 --var SSO_STANDIN:1 --var BASE_DOMAIN:notesanity.test --var TURNSTILE_SECRET_KEY:${TURNSTILE_SECRET_KEY:-1x0000000000000000000000000000000AA} > "$STATE/server.log" 2>&1 &
+npx wrangler dev --port "$PORT" --inspector-port $((PORT+1000)) --persist-to "$STATE/db" --var AI_STANDIN:1 --var AUTH_DEV_LINKS:1 --var SSO_STANDIN:1 --var BASE_DOMAIN:notesanity.test --var TURNSTILE_SECRET_KEY:${TURNSTILE_SECRET_KEY:-1x0000000000000000000000000000000AA} > "$STATE/server.log" 2>&1 &
 SERVER=$!
 cleanup() { kill "$SERVER" 2>/dev/null; pkill -f "workerd.*$PORT" 2>/dev/null; case "$STATE" in /tmp/notesanity-e2e-*) rm -rf -- "$STATE" ;; esac; }
 trap cleanup EXIT
@@ -45,6 +45,7 @@ case "$SUITE" in
   zoom-default) node tests/e2e/zoom-default.mjs "$URL" "$PDF" "$SHOTS" ;;
   page-groups) node tests/e2e/page-groups.mjs "$URL" "$PDF" "$SHOTS" ;;
   sessions)    node tests/e2e/sessions.mjs "$URL" "$SHOTS" ;;
+  newcomers)   node tests/e2e/newcomers.mjs "$URL" "$STATE" "$SHOTS" ;;
   contact)     node tests/e2e/contact.mjs "$URL" "$STATE" "$SHOTS" ;;
   perf)        node tests/e2e/perf.mjs "$URL" "${PERF_PDF:-$PDF}" "${PERF_OUT:-$SHOTS}" ;;   # timings, not a test
   demo)        node scripts/record-demo.mjs "$URL" public/media ;;   # the landing page's recording, not a test

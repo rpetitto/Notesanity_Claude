@@ -1,5 +1,6 @@
 // Saving or cancelling the assignment editor returns to where the teacher came from.
 //   node tests/e2e/assignment-save.mjs http://localhost:8799 tests/e2e/fixtures/two-pages.pdf <screenshot dir>
+import { openLink } from "./open-link.mjs";
 import { chromium } from "playwright";
 import { readFileSync, mkdirSync } from "node:fs";
 
@@ -16,7 +17,7 @@ const session = () => { let cookie = ""; const call = async (m, p, body, isForm)
   if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${t}`);
   const j = t ? JSON.parse(t) : {};
   if (p === "/api/auth/password/register") {
-    const fr = await fetch(j.devLink, { redirect: "manual", headers: { cookie } });
+    const fr = await openLink(j.devLink, cookie);
     const sc2 = fr.headers.get("set-cookie");
     if (sc2) cookie = sc2.split(";")[0];
   }

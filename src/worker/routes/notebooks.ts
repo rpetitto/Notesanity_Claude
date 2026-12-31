@@ -1,3 +1,4 @@
+import { withoutPhotoDetails } from "../lib/photo";
 import { app, db, storage } from "../platform";
 import {
   fileHeaders, handler, now, uid, SQL_UUID, requireUser, requireClassTeacher, requireClassMember, requireTeacher, HttpError, param,} from "../lib/session";
@@ -1087,7 +1088,7 @@ app.post("/api/notebooks/:id/fields/:fieldId/media", handler(async (c) => {
   if (file.size > MAX_FIELD_MEDIA_BYTES) throw new HttpError(413, "Images are limited to 6MB");
 
   const key = `notebooks/${nb.id}/fields/${fieldId}-${uid()}`;
-  await storage.put(key, await file.arrayBuffer(), { contentType: file.type });
+  await storage.put(key, withoutPhotoDetails(await file.arrayBuffer()), { contentType: file.type });
   await db
     .prepare(`UPDATE fields SET media_key = ?, updated_at = ? WHERE id = ?`)
     .bind(key, now(), fieldId)
@@ -1331,7 +1332,7 @@ app.post("/api/notebooks/:id/cover", handler(async (c) => {
   if (file.size > MAX_COVER_BYTES) throw new HttpError(413, "Cover images are limited to 4MB");
 
   const key = `notebooks/${nb.id}/cover-${uid()}`;
-  await storage.put(key, await file.arrayBuffer(), { contentType: file.type });
+  await storage.put(key, withoutPhotoDetails(await file.arrayBuffer()), { contentType: file.type });
   await db
     .prepare(`UPDATE notebooks SET cover_key = ?, updated_at = ? WHERE id = ?`)
     .bind(key, now(), nb.id)

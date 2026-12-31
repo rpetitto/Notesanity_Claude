@@ -339,7 +339,6 @@ export default () =>
     body: `
 ${HERO_CSS}
 ${PAGE_CSS}
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap">
 <section class="hero-sec grain-bg">
   <div class="wrap sheet-wrap">
   <div class="sheet">

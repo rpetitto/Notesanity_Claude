@@ -1,3 +1,4 @@
+import { withoutPhotoDetails } from "../lib/photo";
 import { app, db, storage } from "../platform";
 import {
   fileHeaders, handler, now, uid, SQL_UUID, requireUser, requireTeacher, requireClassTeacher, requireClassMember, findUserInOrg, HttpError, param,
@@ -397,7 +398,7 @@ app.post("/api/classes/:id/cover", handler(async (c) => {
   if (file.size > MAX_CLASS_COVER_BYTES) throw new HttpError(413, "Images are limited to 4MB");
 
   const key = `classes/${classId}/cover-${uid()}`;
-  await storage.put(key, await file.arrayBuffer(), { contentType: file.type });
+  await storage.put(key, withoutPhotoDetails(await file.arrayBuffer()), { contentType: file.type });
   await db
     .prepare(`UPDATE classes SET cover_key = ?, updated_at = ? WHERE id = ?`)
     .bind(key, now(), classId)

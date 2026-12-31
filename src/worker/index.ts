@@ -35,7 +35,7 @@ import "./routes/shares";
 import "./routes/sso";
 import "./routes/district";
 import { drainMailQueue } from "./lib/mailqueue";
-import { purgeExpired } from "./lib/trash";
+import { purgeExpired, purgeOldRecords } from "./lib/trash";
 import { purgeOldDesigns } from "./routes/ai";
 
 /**
@@ -59,6 +59,12 @@ cron("drain-mail-queue", "* * * * *", async () => {
 cron("purge-trash", "* * * * *", async () => {
   if (new Date().getUTCMinutes() !== 17) return { skipped: true };
   return { purged: await purgeExpired() };
+});
+
+/** Mail, failure and contact records, each cleared on the schedule the privacy page gives. */
+cron("purge-records", "* * * * *", async () => {
+  if (new Date().getUTCMinutes() !== 29) return { skipped: true };
+  return { purged: await purgeOldRecords() };
 });
 
 /** AI page designs are scratch work, kept a week for refining and then dropped. Same hourly slot. */

@@ -244,9 +244,9 @@ export function layout({ path, title, headTitle = null, description, body, schem
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${OAT}">
 <link rel="icon" href="/notesanity.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Nunito:wght@400;600;700&display=swap">
+<link rel="preload" href="/fonts/v1/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/v1/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
 <meta property="og:image" content="https://notesanity.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">

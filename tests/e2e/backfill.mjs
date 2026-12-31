@@ -1,6 +1,7 @@
 // Late joiners: the prompt to give students who arrive after work was set the
 // class's earlier assignments, with fresh due dates, excusing the rest.
 //   tests/e2e/run.sh backfill
+import { openLink } from "./open-link.mjs";
 import { chromium } from "playwright";
 import { readFileSync, mkdirSync } from "node:fs";
 
@@ -19,7 +20,7 @@ function session() {
     if (!r.ok) { const e = new Error(`${m} ${p} ${r.status} ${t}`); e.status = r.status; throw e; }
     const j = t ? JSON.parse(t) : {};
     if (p === "/api/auth/password/register") {
-      const fr = await fetch(j.devLink, { redirect: "manual", headers: { cookie } });
+      const fr = await openLink(j.devLink, cookie);
       const sc2 = fr.headers.get("set-cookie");
       if (sc2) cookie = sc2.split(";")[0];
     }

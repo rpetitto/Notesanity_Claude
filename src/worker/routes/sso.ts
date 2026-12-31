@@ -290,7 +290,8 @@ app.get("/api/auth/sso/:provider/callback", handler(async (c) => {
   const existing = await db.prepare(`SELECT id, org_id, is_superadmin FROM users WHERE email = ?`).bind(address).first<{ id: string; org_id: string; is_superadmin: number }>();
   if (existing && (existing.org_id !== org.id || existing.is_superadmin)) return fail(c, "not_linked");
 
-  const intent: Intent = { ...saved.intent, door: doorFromClaims(claims) ?? saved.intent.door };
+  const said = doorFromClaims(claims);
+  const intent: Intent = { ...saved.intent, door: said ?? saved.intent.door, vouched: said === "teacher" };
   const name = [claims.given_name, claims.family_name].filter(Boolean).join(" ").trim() || undefined;
   let user: any;
   try {

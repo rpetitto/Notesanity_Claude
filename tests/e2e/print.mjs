@@ -1,11 +1,12 @@
 // Print or download pages: the dialog, what lands on paper, and the teacher's switch.
 //   npx wrangler dev --port 8799 --persist-to <fresh dir> --var AUTH_DEV_LINKS:1
 //   node tests/e2e/print.mjs http://localhost:8799 <state dir, unused> tests/e2e/fixtures/two-pages.pdf <screenshot dir>
+import { openLink } from "./open-link.mjs";
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 const [B, STATE, PDF, SHOTS] = process.argv.slice(2);
 const results = []; const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${n}${d ? " — " + d : ""}`); };
-function session() { let cookie = ""; const call = async (m, p, body, isForm) => { const r = await fetch(B + p, { method: m, headers: isForm ? { cookie } : { "content-type": "application/json", cookie }, body: body ? (isForm ? body : JSON.stringify(body)) : undefined }); const sc = r.headers.get("set-cookie"); if (sc) cookie = sc.split(";")[0]; const t = await r.text(); if (p === "/api/auth/password/register" && r.ok) { const link = JSON.parse(t).devLink; if (!link) throw new Error("No sign-up link: run wrangler dev with --var AUTH_DEV_LINKS:1"); const fr = await fetch(link, { redirect: "manual", headers: { cookie } }); const sc2 = fr.headers.get("set-cookie"); if (sc2) cookie = sc2.split(";")[0]; } if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${t}`); try { return JSON.parse(t); } catch { return t; } }; call.cookie = () => cookie; return call; }
+function session() { let cookie = ""; const call = async (m, p, body, isForm) => { const r = await fetch(B + p, { method: m, headers: isForm ? { cookie } : { "content-type": "application/json", cookie }, body: body ? (isForm ? body : JSON.stringify(body)) : undefined }); const sc = r.headers.get("set-cookie"); if (sc) cookie = sc.split(";")[0]; const t = await r.text(); if (p === "/api/auth/password/register" && r.ok) { const link = JSON.parse(t).devLink; if (!link) throw new Error("No sign-up link: run wrangler dev with --var AUTH_DEV_LINKS:1"); const fr = await openLink(link, cookie); const sc2 = fr.headers.get("set-cookie"); if (sc2) cookie = sc2.split(";")[0]; } if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${t}`); try { return JSON.parse(t); } catch { return t; } }; call.cookie = () => cookie; return call; }
 
 const T = session();
 await T("POST", "/api/auth/password/register", { email: "lee@example.edu", password: "correct-horse-battery", name: "Ms. Lee" });

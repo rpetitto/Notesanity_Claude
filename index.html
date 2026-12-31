@@ -17,12 +17,10 @@
     <meta name="apple-mobile-web-app-title" content="Notesanity" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no,date=no,address=no,email=no" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=Nunito:wght@400;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Our own copies: a page view shouldn't tell a font host who is reading. -->
+    <link rel="preload" href="/fonts/v1/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/v1/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
     <title>Notesanity</title>
   </head>
   <body>

@@ -47,7 +47,7 @@ npx wrangler secret put CLEVER_CLIENT_ID          Clever sign-in; also CLEVER_CL
 npx wrangler secret put TURNSTILE_SECRET_KEY      the contact form's bot check; its public half is src/shared/turnstile.mjs
 npx wrangler dev --var SSO_STANDIN:1             Clever and ClassLink against a local stand-in page (localhost only; tests use this)
 npx wrangler dev --var AUTH_DEV_LINKS:1          sign-up/sign-in links come back in the response (localhost only)
-tests/e2e/run.sh tenancy                         end-to-end suites on a fresh local server: tenancy, ai-designer, print, gradebook, answers, live, share, sso, contact
+tests/e2e/run.sh tenancy                         end-to-end suites on a fresh local server: tenancy, ai-designer, print, gradebook, answers, live, share, sso, contact, newcomers
 tests/e2e/run.sh demo                            re-records the landing page's screen recording (public/media), invented class; rerun when those screens change
 ```
 
@@ -97,6 +97,17 @@ names.
 - **Signing up proves the address.** A password sign-up is held, hashed, with
   a single-use link and only becomes an account when the link is opened —
   never set a password or start a session for an address nobody has proven.
+- **Opening an emailed link changes nothing.** `GET /api/auth/magic/callback`
+  shows a button; its POST signs in. School mail scanners open every link, so
+  never make a GET use a token up. Tests go through `tests/e2e/open-link.mjs`.
+- **People no school vouches for are asked first** (`lib/newcomer.ts`): 13 or
+  over to join a teacher's own classroom, 18 or over to open one. Asked after
+  the address is proven and never stored. On a domain staff and students share,
+  a new teacher is `pending` until an admin confirms. `tests/e2e/run.sh newcomers`.
+- **Every uploaded picture goes through `withoutPhotoDetails`** (`lib/photo.ts`)
+  before `storage.put`, so no photo carries where it was taken.
+- **What's kept, and for how long, is on the privacy page.** `purgeOldRecords`
+  and `purgeExpired` in `lib/trash.ts` carry it out; change them together.
 - **Blocking is checked where a session is read, not only where one starts.**
   `users.blocked_at` is in the session lookups in `routes/auth.ts`, and
   `findOrCreateUser` refuses a blocked address for every link and provider.
